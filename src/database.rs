@@ -1,10 +1,43 @@
 #![allow(dead_code)]
-use ed25519_dalek::{SigningKey, VerifyingKey};
+use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use once_cell::sync::Lazy;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::SystemTime;
 use tabled::{Table, Tabled};
+
+pub enum SigningError {
+    CorruptedKey,
+    KeyNotFound,
+}
+
+impl std::fmt::Display for SigningError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let error_message = match self {
+            SigningError::CorruptedKey => "The public key is corrupted",
+            SigningError::KeyNotFound => "Did not find the public key",
+        };
+        write!(f, "{}", error_message)
+    }
+}
+
+impl From<hex::FromHexError> for SigningError {
+    fn from(_: hex::FromHexError) -> Self {
+        Self::CorruptedKey
+    }
+}
+
+impl From<ed25519_dalek::ed25519::Error> for SigningError {
+    fn from(_: ed25519_dalek::ed25519::Error) -> Self {
+        Self::CorruptedKey
+    }
+}
+
+impl From<std::array::TryFromSliceError> for SigningError {
+    fn from(_: std::array::TryFromSliceError) -> Self {
+        Self::CorruptedKey
+    }
+}
 
 #[derive(Clone)]
 pub struct NodeInfo {
@@ -27,9 +60,27 @@ pub fn remove_key(pubkey: &VerifyingKey) {
     keys.remove(pubkey);
 }
 
-pub fn get_privkey(pubkey: &VerifyingKey) -> Option<SigningKey> {
+fn get_privkey(pubkey: &VerifyingKey) -> Option<SigningKey> {
     let keys = KEYS.lock().unwrap();
     keys.get(pubkey).cloned()
+}
+
+pub fn sign_message_with_key(pubkey: &str, message: &str) -> Result<String, SigningError> {
+    // Parse the hex string into a VerifyingKey
+    let key_bytes = hex::decode(pubkey)?;
+    let pubkey = VerifyingKey::from_bytes(&key_bytes.as_slice().try_into()?)?;
+
+    // Lock the hashmap and try to get the SigningKey
+    let key_store = KEYS.lock().unwrap();
+    let signing_key = match key_store.get(&pubkey) {
+        Some(k) => k,
+        None => return Err(SigningError::KeyNotFound),
+    };
+
+    // TODO: check if to_bytes returns the signature in a format that people can verify from bash
+    let signature = hex::encode(signing_key.sign(message.as_bytes()).to_bytes());
+
+    Ok(signature)
 }
 
 pub fn add_node(ip: String, info: NodeInfo) {
