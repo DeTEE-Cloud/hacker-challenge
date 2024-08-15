@@ -645,6 +645,7 @@ dependencies = [
  "hex",
  "once_cell",
  "prost",
+ "prost-types",
  "rand",
  "salvo",
  "tabled",

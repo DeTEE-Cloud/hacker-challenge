@@ -1,8 +1,11 @@
 #![allow(dead_code)]
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use once_cell::sync::Lazy;
+use rand::rngs::OsRng;
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::thread;
+use std::time::Duration;
 use std::time::SystemTime;
 use tabled::{Table, Tabled};
 
@@ -111,9 +114,28 @@ pub fn get_nodes_as_html_tabe() -> String {
         let pubkey = hex::encode(node_info.pubkey.as_bytes());
         let age = std::time::SystemTime::now()
             .duration_since(node_info.updated_at)
-            .unwrap_or(std::time::Duration::ZERO)
+            .unwrap_or(Duration::ZERO)
             .as_secs();
         output.push(OutputRow { ip, pubkey, age });
     }
     Table::new(output).to_string()
+}
+
+pub fn cycle_keys() {
+    thread::spawn(|| {
+        let mut csprng = OsRng;
+        loop {
+            // TODO: save old private key to disk using SGX Sealing
+            let privkey = ed25519_dalek::SigningKey::generate(&mut csprng);
+            add_node(
+                "localhost".to_string(),
+                NodeInfo {
+                    pubkey: privkey.verifying_key(),
+                    updated_at: std::time::SystemTime::now(),
+                },
+            );
+            add_key(privkey.verifying_key(), privkey);
+            thread::sleep(Duration::from_secs(60));
+        }
+    });
 }
