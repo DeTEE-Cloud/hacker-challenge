@@ -73,7 +73,7 @@ pub fn sign_message_with_key(pubkey: &str, message: &str) -> Result<String, Sign
     let key_bytes = hex::decode(pubkey)?;
     let pubkey = VerifyingKey::from_bytes(&key_bytes.as_slice().try_into()?)?;
 
-    // Lock the hashmap and try to get the SigningKey
+// Lock the hashmap and try to get the SigningKey
     let key_store = KEYS.lock().unwrap();
     let signing_key = match key_store.get(&pubkey) {
         Some(k) => k,

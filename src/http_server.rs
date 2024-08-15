@@ -25,7 +25,7 @@ async fn sign(req: &mut Request) -> String {
 }
 
 pub async fn start() {
-    let acceptor = TcpListener::new("0.0.0.0:5800").bind().await;
+    let acceptor = TcpListener::new("0.0.0.0:31372").bind().await;
     let router = Router::new()
         .get(homepage)
         .push(Router::with_path("sign").get(sign));

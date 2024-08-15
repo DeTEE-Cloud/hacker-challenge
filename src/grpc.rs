@@ -54,16 +54,26 @@ impl KeyDistribution for MyKeyDistribution {
     }
 }
 
-pub async fn start() -> Result<(), Box<dyn std::error::Error>> {
-    let addr = "[::1]:31373".parse().unwrap();
-    let key_distribution = MyKeyDistribution::default();
+async fn start_client() {
+    loop {
+        tokio::time::sleep(Duration::from_secs(10)).await;
+    }
+}
 
+async fn start_server() {
+    let addr = "0.0.0.0:31373".parse().unwrap();
+    let key_distribution = MyKeyDistribution::default();
     Server::builder()
         .add_service(KeyDistributionServer::new(key_distribution))
         .serve(addr)
-        .await?;
+        .await
+        .unwrap();
+}
 
-    Ok(())
+pub async fn start() {
+    let start_client = tokio::task::spawn(start_server());
+    let start_server = tokio::task::spawn(start_server());
+    futures::future::select(start_client, start_server).await;
 }
 
 pub fn add_node(ip: String) {

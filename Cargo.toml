@@ -5,6 +5,7 @@ edition = "2021"
 
 [dependencies]
 ed25519-dalek = { version = "2.1.1", features = ["rand_core", "serde"] }
+futures = "0.3.30"
 hex = "0.4.3"
 once_cell = "1.19.0"
 prost = "0.13.1"
