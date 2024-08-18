@@ -1,9 +1,11 @@
 #![allow(dead_code)]
+use crate::grpc::challenge::NodeUpdate;
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use rand::rngs::OsRng;
 use std::collections::HashMap;
 use std::time::Duration;
 use std::time::SystemTime;
+use std::time::UNIX_EPOCH;
 use tabled::{Table, Tabled};
 use tokio::sync::Mutex;
 
@@ -136,11 +138,54 @@ impl Store {
     ///
     /// On a side note, there are two types of people in this worlds:
     ///     1. Those that can extrapolate...
-    pub async fn update_node(&self, ip: String, info: NodeInfo) -> bool {
+    pub async fn process_grpc_update(&self, node: NodeUpdate) -> bool {
+        let key_bytes = match hex::decode(node.keypair.clone()) {
+            Ok(k) => k,
+            Err(_) => return false,
+        };
+        let privkey = SigningKey::from_bytes(match &key_bytes.as_slice().try_into() {
+            Ok(p) => p,
+            Err(_) => return false,
+        });
+        let pubkey = privkey.verifying_key();
+        let updated_at_std: std::time::SystemTime = match node.updated_at {
+            Some(ts) => {
+                let duration = Duration::new(ts.seconds as u64, ts.nanos as u32);
+                UNIX_EPOCH
+                    .checked_add(duration)
+                    .unwrap_or(SystemTime::now())
+            }
+            None => SystemTime::now(),
+        };
+
+        if let Some(old_pubkey) = self
+            .update_node(
+                node.ip,
+                NodeInfo {
+                    pubkey,
+                    updated_at: updated_at_std,
+                    online: node.online,
+                },
+            )
+            .await
+        {
+            self.remove_key(&old_pubkey).await;
+            self.add_key(pubkey, privkey).await;
+            true
+        } else {
+            false
+        }
+    }
+
+    // returns old pubkey if node got updated
+    async fn update_node(&self, ip: String, info: NodeInfo) -> Option<VerifyingKey> {
         let mut nodes = self.nodes.lock().await;
         match nodes.insert(ip, info.clone()) {
-            Some(old_info) => old_info.ne(&info),
-            None => false,
+            Some(old_info) => match old_info.pubkey.ne(&info.pubkey) {
+                true => Some(old_info.pubkey),
+                false => None,
+            },
+            None => None,
         }
     }
 
@@ -168,5 +213,21 @@ impl Store {
         )
         .await;
         self.add_key(privkey.verifying_key(), privkey).await;
+    }
+
+    pub async fn get_full_node_list(&self) -> Vec<NodeUpdate> {
+        let nodes = self.nodes.lock().await;
+        let keys = self.keys.lock().await;
+        nodes
+            .iter()
+            .filter_map(|(ip, node_info)| {
+                keys.get(&node_info.pubkey).map(|signing_key| NodeUpdate {
+                    ip: ip.to_string(),
+                    keypair: hex::encode(signing_key.as_bytes()),
+                    updated_at: Some(prost_types::Timestamp::from(node_info.updated_at)),
+                    online: node_info.online,
+                })
+            })
+            .collect()
     }
 }

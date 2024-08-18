@@ -1,17 +1,15 @@
 #![allow(dead_code)]
 
+use super::challenge::update_server::Update;
+use super::challenge::update_server::UpdateServer;
+use super::challenge::NodeUpdate;
 use crate::datastore::Store;
-use challenge::NodeUpdate;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use tokio::sync::broadcast::Sender;
 use tokio_stream::{Stream, StreamExt};
 use tonic::{transport::Server, Request, Response, Status, Streaming};
-
-pub mod challenge {
-    tonic::include_proto!("challenge");
-}
 
 pub struct MyServer {
     ds: Arc<Store>,
@@ -28,7 +26,7 @@ impl MyServer {
             tokio::runtime::Runtime::new().unwrap().block_on(async {
                 let addr = "0.0.0.0:31373".parse().unwrap();
                 if let Err(e) = Server::builder()
-                    .add_service(challenge::update_server::UpdateServer::new(self))
+                    .add_service(UpdateServer::new(self))
                     .serve(addr)
                     .await
                 {
@@ -40,7 +38,7 @@ impl MyServer {
 }
 
 #[tonic::async_trait]
-impl challenge::update_server::Update for MyServer {
+impl Update for MyServer {
     type GetUpdatesStream = Pin<Box<dyn Stream<Item = Result<NodeUpdate, Status>> + Send>>;
 
     async fn get_updates(
@@ -51,16 +49,29 @@ impl challenge::update_server::Update for MyServer {
         let tx = self.tx.clone();
         let mut rx = self.tx.subscribe();
         let mut inbound = req.into_inner();
+        let ds = self.ds.clone();
 
         let stream = async_stream::stream! {
+            let full_update_list = ds.get_full_node_list().await;
+            for update in full_update_list {
+                yield Ok(update);
+            }
+
+            if tx.receiver_count() > 10 {
+                yield Err(Status::internal("Already have too many clients. Connect to another server."));
+                return;
+            }
+
             loop {
                 tokio::select! {
                     Some(msg) = inbound.next() => {
                         match msg {
                             Ok(update) => {
-                                if let Err(_) = tx.send(update.clone()) {
-                                    yield Err(Status::internal("Failed to broadcast update"));
-                                }
+                                if ds.process_grpc_update(update.clone()).await {
+                                    if let Err(_) = tx.send(update.clone()) {
+                                        println!("tokio broadcast receivers had an issue consuming the channel");
+                                    }
+                                };
                             }
                             Err(e) => {
                                 yield Err(Status::internal(format!("Error receiving client stream: {}", e)));
