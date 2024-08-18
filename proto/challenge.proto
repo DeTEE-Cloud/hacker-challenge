@@ -2,25 +2,14 @@ syntax = "proto3";
 package challenge;
 
 import "google/protobuf/timestamp.proto";
-import "google/protobuf/empty.proto";
+
+message NodeUpdate {
+   string ip = 1;
+   string keypair = 2;
+   google.protobuf.Timestamp updated_at = 3;
+   bool online = 4;
+}
 
 service KeyDistribution {
-    rpc UpdateKey (UpdateKeyReq) returns (google.protobuf.Empty);
-    rpc UpdateNode (UpdateNodeReq) returns (google.protobuf.Empty);
-    rpc RemoveNode (RemoveNodeReq) returns (google.protobuf.Empty);
-}
-
-message UpdateKeyReq {
-   string keypair = 1;
-   google.protobuf.Timestamp updated_at = 2;
-}
-
-message UpdateNodeReq {
-   string keypair = 1;
-   google.protobuf.Timestamp updated_at = 2;
-   string ip = 3;
-}
-
-message RemoveNodeReq {
-   string ip = 1;
+    rpc UpdateStreaming (stream NodeUpdate) returns (stream NodeUpdate);
 }
