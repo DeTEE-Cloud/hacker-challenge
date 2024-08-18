@@ -1,90 +1,83 @@
-use crate::database;
-use crate::database::NodeInfo;
-use challenge::key_distribution_server::{KeyDistribution, KeyDistributionServer};
-use challenge::{RemoveNodeReq, UpdateKeyReq, UpdateNodeReq};
-use ed25519_dalek::SigningKey;
-use prost_types::Timestamp;
-use rand::rngs::OsRng;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tonic::{transport::Server, Request, Response, Status};
+#![allow(dead_code)]
+
+use crate::datastore::Store;
+use challenge::NodeUpdate;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use tokio::sync::broadcast::Sender;
+use tokio_stream::{Stream, StreamExt};
+use tonic::{transport::Server, Request, Response, Status, Streaming};
 
 pub mod challenge {
     tonic::include_proto!("challenge");
 }
 
-#[derive(Debug, Default)]
-pub struct MyKeyDistribution {}
+pub struct MyServer {
+    ds: Arc<Store>,
+    tx: Sender<NodeUpdate>,
+}
 
-fn update_db(ip: String, privkey: String, updated_at: Option<Timestamp>) {
-    let key_bytes = hex::decode(privkey).unwrap();
-    let privkey = SigningKey::from_bytes(&key_bytes.as_slice().try_into().unwrap());
-    let pubkey = privkey.verifying_key();
-    let updated_at: std::time::SystemTime = match updated_at {
-        Some(ts) => {
-            let duration = Duration::new(ts.seconds as u64, ts.nanos as u32);
-            UNIX_EPOCH
-                .checked_add(duration)
-                .unwrap_or(SystemTime::now())
-        }
-        None => SystemTime::now(),
-    };
-    database::add_node(ip.to_string(), NodeInfo { pubkey, updated_at });
+impl MyServer {
+    fn init(ds: Arc<Store>, tx: Sender<NodeUpdate>) -> Self {
+        Self { ds, tx }
+    }
 
-    database::add_key(pubkey, privkey);
+    fn start(self) -> JoinHandle<()> {
+        std::thread::spawn(|| {
+            tokio::runtime::Runtime::new().unwrap().block_on(async {
+                let addr = "0.0.0.0:31373".parse().unwrap();
+                if let Err(e) = Server::builder()
+                    .add_service(challenge::update_server::UpdateServer::new(self))
+                    .serve(addr)
+                    .await
+                {
+                    println!("gRPC server failed: {e:?}");
+                };
+            });
+        })
+    }
 }
 
 #[tonic::async_trait]
-impl KeyDistribution for MyKeyDistribution {
-    async fn update_key(&self, request: Request<UpdateKeyReq>) -> Result<Response<()>, Status> {
-        let ip = request.remote_addr().unwrap().ip();
-        let req = request.into_inner();
-        update_db(ip.to_string(), req.keypair, req.updated_at);
-        Ok(Response::new(()))
+impl challenge::update_server::Update for MyServer {
+    type GetUpdatesStream = Pin<Box<dyn Stream<Item = Result<NodeUpdate, Status>> + Send>>;
+
+    async fn get_updates(
+        &self,
+        req: Request<Streaming<NodeUpdate>>,
+    ) -> Result<Response<Self::GetUpdatesStream>, Status> {
+        let remote_ip = req.remote_addr().unwrap().ip().to_string();
+        let tx = self.tx.clone();
+        let mut rx = self.tx.subscribe();
+        let mut inbound = req.into_inner();
+
+        let stream = async_stream::stream! {
+            loop {
+                tokio::select! {
+                    Some(msg) = inbound.next() => {
+                        match msg {
+                            Ok(update) => {
+                                if let Err(_) = tx.send(update.clone()) {
+                                    yield Err(Status::internal("Failed to broadcast update"));
+                                }
+                            }
+                            Err(e) => {
+                                yield Err(Status::internal(format!("Error receiving client stream: {}", e)));
+                                break;
+                            }
+                        }
+                    }
+                    Ok(update) = rx.recv() => {
+                        if update.ip != remote_ip {
+                            yield Ok(update);
+                        }
+                    }
+
+                }
+            }
+        };
+
+        Ok(Response::new(Box::pin(stream) as Self::GetUpdatesStream))
     }
-
-    async fn update_node(&self, request: Request<UpdateNodeReq>) -> Result<Response<()>, Status> {
-        let req = request.into_inner();
-        update_db(req.ip, req.keypair, req.updated_at);
-        Ok(Response::new(()))
-    }
-
-    async fn remove_node(&self, _request: Request<RemoveNodeReq>) -> Result<Response<()>, Status> {
-        // Handle RemoveNode request
-        Ok(Response::new(()))
-    }
-}
-
-async fn start_client() {
-    loop {
-        tokio::time::sleep(Duration::from_secs(10)).await;
-    }
-}
-
-async fn start_server() {
-    let addr = "0.0.0.0:31373".parse().unwrap();
-    let key_distribution = MyKeyDistribution::default();
-    Server::builder()
-        .add_service(KeyDistributionServer::new(key_distribution))
-        .serve(addr)
-        .await
-        .unwrap();
-}
-
-pub async fn start() {
-    let start_client = tokio::task::spawn(start_server());
-    let start_server = tokio::task::spawn(start_server());
-    futures::future::select(start_client, start_server).await;
-}
-
-pub fn add_node(ip: String) {
-    let mut csprng = OsRng;
-    let privkey = ed25519_dalek::SigningKey::generate(&mut csprng);
-    database::add_node(
-        ip,
-        NodeInfo {
-            pubkey: privkey.verifying_key(),
-            updated_at: std::time::SystemTime::now(),
-        },
-    );
-    database::add_key(privkey.verifying_key(), privkey);
 }

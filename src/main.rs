@@ -1,3 +1,4 @@
+mod grpc;
 mod datastore;
 mod http_server;
 use crate::datastore::Store;

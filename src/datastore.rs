@@ -62,7 +62,7 @@ impl Store {
         }
     }
 
-    pub async fn add_mock_node(&self, ip: String) {
+    pub async fn add_mock_node(&self, ip: IP) {
         let mut csprng = OsRng;
         let privkey = ed25519_dalek::SigningKey::generate(&mut csprng);
         self.update_node(

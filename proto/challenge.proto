@@ -10,6 +10,6 @@ message NodeUpdate {
    bool online = 4;
 }
 
-service KeyDistribution {
-    rpc UpdateStreaming (stream NodeUpdate) returns (stream NodeUpdate);
+service Update {
+    rpc GetUpdates (stream NodeUpdate) returns (stream NodeUpdate);
 }
