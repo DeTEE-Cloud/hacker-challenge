@@ -9,7 +9,7 @@ use std::time::UNIX_EPOCH;
 use tabled::{Table, Tabled};
 use tokio::sync::Mutex;
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct NodeInfo {
     pub pubkey: VerifyingKey,
     pub updated_at: SystemTime,
@@ -64,27 +64,13 @@ impl Store {
         }
     }
 
-    pub async fn add_mock_node(&self, ip: IP) {
-        let mut csprng = OsRng;
-        let privkey = ed25519_dalek::SigningKey::generate(&mut csprng);
-        self.update_node(
-            ip,
-            NodeInfo {
-                pubkey: privkey.verifying_key(),
-                updated_at: std::time::SystemTime::now(),
-                online: true,
-            },
-        )
-        .await;
-        self.add_key(privkey.verifying_key(), privkey).await;
-    }
-
     pub async fn tabled_node_list(&self) -> String {
         #[derive(Tabled)]
         struct OutputRow {
             ip: String,
             pubkey: String,
             age: u64,
+            online: bool,
         }
         let mut output = vec![];
         for (ip, node_info) in self.nodes.lock().await.iter() {
@@ -94,7 +80,13 @@ impl Store {
                 .duration_since(node_info.updated_at)
                 .unwrap_or(Duration::ZERO)
                 .as_secs();
-            output.push(OutputRow { ip, pubkey, age });
+            let online = node_info.online;
+            output.push(OutputRow {
+                ip,
+                pubkey,
+                age,
+                online,
+            });
         }
         Table::new(output).to_string()
     }
@@ -158,36 +150,32 @@ impl Store {
             None => SystemTime::now(),
         };
 
-        if let Some(old_pubkey) = self
-            .update_node(
-                node.ip,
-                NodeInfo {
-                    pubkey,
-                    updated_at: updated_at_std,
-                    online: node.online,
-                },
-            )
-            .await
-        {
-            self.remove_key(&old_pubkey).await;
-            self.add_key(pubkey, privkey).await;
-            true
+        self.add_key(pubkey, privkey).await;
+        let node_info = NodeInfo {
+            pubkey,
+            updated_at: updated_at_std,
+            online: node.online,
+        };
+        if let Some(mut old_node_info) = self.update_node(node.ip, node_info.clone()).await {
+            if !node_info.online {
+                old_node_info.online = false;
+            }
+            match old_node_info.ne(&node_info) {
+                true => {
+                    self.remove_key(&old_node_info.pubkey).await;
+                    true
+                }
+                false => false,
+            }
         } else {
-            false
+            true
         }
     }
 
     /// returns old pubkey if node got updated
-    async fn update_node(&self, ip: String, info: NodeInfo) -> Option<VerifyingKey> {
+    async fn update_node(&self, ip: String, info: NodeInfo) -> Option<NodeInfo> {
         let mut nodes = self.nodes.lock().await;
-        match nodes.insert(ip, info.clone()) {
-            Some(old_info) => match old_info.pubkey.ne(&info.pubkey) {
-                // TODO: save old private key to disk using SGX Sealing
-                true => Some(old_info.pubkey),
-                false => None,
-            },
-            None => None,
-        }
+        nodes.insert(ip, info.clone())
     }
 
     pub async fn remove_node(&self, ip: &str) {
@@ -198,6 +186,22 @@ impl Store {
     pub async fn get_pubkey(&self, ip: &str) -> Option<NodeInfo> {
         let nodes = self.nodes.lock().await;
         nodes.get(ip).cloned()
+    }
+
+    pub async fn get_localhost(&self) -> NodeUpdate {
+        // these unwrap never fail
+        // you could trigger reset_localhost_keys on error, though
+        // TODO: do that so that code looks clean
+        let nodes = self.nodes.lock().await;
+        let keys = self.keys.lock().await;
+        let node_info = nodes.get("localhost").unwrap();
+        let keypair = keys.get(&node_info.pubkey).unwrap();
+        NodeUpdate {
+            ip: "localhost".to_string(),
+            keypair: hex::encode(keypair.as_bytes()),
+            updated_at: Some(prost_types::Timestamp::from(node_info.updated_at)),
+            online: false,
+        }
     }
 
     /// freshes the keys of the node and returns a protobuf for the network

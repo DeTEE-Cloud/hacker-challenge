@@ -27,7 +27,8 @@ impl ConnManager {
     }
 
     async fn connect(self, node_ip: String) {
-        let mut client = UpdateClient::connect(format!("{node_ip}:31373"))
+        println!("Connecting to {node_ip}...");
+        let mut client = UpdateClient::connect(format!("http://{node_ip}:31373"))
             .await
             .unwrap();
 
@@ -36,7 +37,10 @@ impl ConnManager {
         let response = client.get_updates(rx_stream).await.unwrap();
         let mut resp_stream = response.into_inner();
 
+        let _ = self.tx.send(self.ds.get_localhost().await);
+
         while let Some(mut update) = resp_stream.message().await.unwrap() {
+            println!("Received message");
             // "localhost" IPs need to be changed to the real IP of the counterpart
             if update.ip == "localhost" {
                 update.ip = node_ip.clone();

@@ -62,16 +62,11 @@ impl Update for MyServer {
                                     // note that we don't set this node online,
                                     // as it can be behind NAT
                                 }
-                                if ds.process_grpc_update(update.clone()).await {
+                                if update.ip != "127.0.0.1" && ds.process_grpc_update(update.clone()).await {
                                     if let Err(_) = tx.send(update.clone()) {
                                         println!("tokio broadcast receivers had an issue consuming the channel");
                                     }
                                 };
-                                // disconnect client if too many connections are active
-                                if tx.receiver_count() > 9 {
-                                    yield Err(Status::internal("Already have too many clients. Connect to another server."));
-                                    return;
-                                }
                             }
                             Err(e) => {
                                 yield Err(Status::internal(format!("Error receiving client stream: {}", e)));
@@ -80,7 +75,13 @@ impl Update for MyServer {
                         }
                     }
                     Ok(update) = rx.recv() => {
+                        println!("Sending message.");
                         yield Ok(update);
+                        // disconnect client if too many connections are active
+                        if tx.receiver_count() > 9 {
+                            yield Err(Status::internal("Already have too many clients. Connect to another server."));
+                            return;
+                        }
                     }
 
                 }

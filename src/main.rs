@@ -11,9 +11,7 @@ async fn main() {
     let ds: Arc<Store> = Arc::new(Store::init());
     let (tx, mut _rx) = broadcast::channel(500);
 
-    // ds.add_mock_node("1.1.1.1".to_string()).await;
-    // ds.add_mock_node("1.2.3.4".to_string()).await;
-    // ds.add_mock_node("1.2.2.2".to_string()).await;
+    ds.reset_localhost_keys().await;
 
     let mut join_set = JoinSet::new();
 
