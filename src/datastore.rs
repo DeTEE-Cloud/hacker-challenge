@@ -177,7 +177,7 @@ impl Store {
         }
     }
 
-    // returns old pubkey if node got updated
+    /// returns old pubkey if node got updated
     async fn update_node(&self, ip: String, info: NodeInfo) -> Option<VerifyingKey> {
         let mut nodes = self.nodes.lock().await;
         match nodes.insert(ip, info.clone()) {
@@ -229,5 +229,28 @@ impl Store {
                 })
             })
             .collect()
+    }
+
+    /// you can specify the online argument to get only nodes that are online
+    pub async fn get_random_nodes(&self, online: bool) -> Vec<String> {
+        use rand::rngs::OsRng;
+        use rand::RngCore;
+        let nodes = self.nodes.lock().await;
+        let len = nodes.len();
+        let skip = OsRng.next_u64().try_into().unwrap_or(0) % len;
+        let mut iter = nodes.iter().cycle().skip(skip);
+        let mut random_nodes = vec![];
+        let mut count = 0;
+        let mut iterations = 0;
+        while count < 3 && iterations < len {
+            if let Some((ip, info)) = iter.next() {
+                if online || info.online {
+                    random_nodes.push(ip.clone());
+                    count -= 1;
+                }
+                iterations += 1;
+            }
+        }
+        random_nodes
     }
 }

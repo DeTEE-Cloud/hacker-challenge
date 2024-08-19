@@ -16,7 +16,7 @@ rand = "0.8.5"
 salvo = { version = "0.70.0", features = ["affix"] }
 tabled = "0.16.0"
 tokio = { version = "1.39.2", features = ["macros"] }
-tokio-stream = { version = "0.1.15" }
+tokio-stream = { version = "0.1.15", features = ["sync"] }
 tonic = "0.12.1"
 
 [build-dependencies]
