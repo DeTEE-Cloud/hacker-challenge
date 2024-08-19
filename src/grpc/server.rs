@@ -6,7 +6,6 @@ use super::challenge::NodeUpdate;
 use crate::datastore::Store;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::thread::JoinHandle;
 use tokio::sync::broadcast::Sender;
 use tokio_stream::{Stream, StreamExt};
 use tonic::{transport::Server, Request, Response, Status, Streaming};
@@ -17,23 +16,19 @@ pub struct MyServer {
 }
 
 impl MyServer {
-    fn init(ds: Arc<Store>, tx: Sender<NodeUpdate>) -> Self {
+    pub fn init(ds: Arc<Store>, tx: Sender<NodeUpdate>) -> Self {
         Self { ds, tx }
     }
 
-    fn start(self) -> JoinHandle<()> {
-        std::thread::spawn(|| {
-            tokio::runtime::Runtime::new().unwrap().block_on(async {
-                let addr = "0.0.0.0:31373".parse().unwrap();
-                if let Err(e) = Server::builder()
-                    .add_service(UpdateServer::new(self))
-                    .serve(addr)
-                    .await
-                {
-                    println!("gRPC server failed: {e:?}");
-                };
-            });
-        })
+    pub async fn start(self) {
+        let addr = "0.0.0.0:31373".parse().unwrap();
+        if let Err(e) = Server::builder()
+            .add_service(UpdateServer::new(self))
+            .serve(addr)
+            .await
+        {
+            println!("gRPC server failed: {e:?}");
+        };
     }
 }
 

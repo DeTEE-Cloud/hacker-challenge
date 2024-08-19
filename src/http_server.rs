@@ -1,8 +1,8 @@
 use crate::datastore::Store;
 use std::sync::Arc;
 
-use salvo::prelude::*;
 use salvo::affix;
+use salvo::prelude::*;
 
 #[handler]
 async fn homepage(depot: &mut Depot) -> String {
@@ -29,16 +29,12 @@ async fn sign(req: &mut Request, depot: &mut Depot) -> String {
     }
 }
 
-pub fn init(ds: Arc<Store>) -> std::thread::JoinHandle<()> {
-    std::thread::spawn(|| {
-        tokio::runtime::Runtime::new().unwrap().block_on(async {
-            let acceptor = TcpListener::new("0.0.0.0:31372").bind().await;
-            let router = Router::new()
-                .hoop(affix::inject(ds))
-                .get(homepage)
-                .push(Router::with_path("sign").get(sign));
-            println!("{:?}", router);
-            Server::new(acceptor).serve(router).await;
-        });
-    })
+pub async fn init(ds: Arc<Store>) {
+    let acceptor = TcpListener::new("0.0.0.0:31372").bind().await;
+    let router = Router::new()
+        .hoop(affix::inject(ds))
+        .get(homepage)
+        .push(Router::with_path("sign").get(sign));
+    println!("{:?}", router);
+    Server::new(acceptor).serve(router).await;
 }

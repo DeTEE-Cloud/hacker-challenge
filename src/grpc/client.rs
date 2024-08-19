@@ -2,8 +2,9 @@
 use super::challenge::NodeUpdate;
 use crate::datastore::Store;
 use crate::grpc::challenge::update_client::UpdateClient;
+use std::fs::File;
+use std::io::{BufRead, BufReader};
 use std::sync::Arc;
-use std::thread::JoinHandle;
 use tokio::sync::broadcast::Sender;
 use tokio::task::JoinSet;
 use tokio_stream::wrappers::BroadcastStream;
@@ -36,7 +37,6 @@ impl ConnManager {
         let mut resp_stream = response.into_inner();
 
         while let Some(mut update) = resp_stream.message().await.unwrap() {
-
             // "localhost" IPs need to be changed to the real IP of the counterpart
             if update.ip == "localhost" {
                 update.ip = node_ip.clone();
@@ -55,21 +55,29 @@ impl ConnManager {
     }
 }
 
-fn init_connections(ds: Arc<Store>, tx: Sender<NodeUpdate>) -> JoinHandle<()> {
-    std::thread::spawn(move || {
-        tokio::runtime::Runtime::new().unwrap().block_on(async {
-            // we rotate online and offline nodes, to constantly check new nodes
-            let mut only_online_nodes = true;
-            loop {
-                let mut set = JoinSet::new();
-                let nodes = ds.get_random_nodes(only_online_nodes).await;
-                for node in nodes {
-                    let conn = ConnManager::init(ds.clone(), tx.clone());
-                    set.spawn(conn.connect(node));
-                }
-                while let Some(_) = set.join_next().await {}
-                only_online_nodes = !only_online_nodes;
-            }
-        });
-    })
+// this must panic on failure; app can't start without init nodes
+fn load_init_nodes(path: &str) -> Vec<String> {
+    let input = File::open(path).unwrap();
+    let buffered = BufReader::new(input);
+    let mut ips = Vec::new();
+    for line in buffered.lines() {
+        ips.push(line.unwrap());
+    }
+    ips
+}
+
+pub async fn init_connections(ds: Arc<Store>, tx: Sender<NodeUpdate>) {
+    let mut nodes = load_init_nodes("detee_challenge_nodes");
+    // we rotate online and offline nodes, to constantly check new nodes
+    let mut only_online_nodes = true;
+    loop {
+        let mut set = JoinSet::new();
+        for node in nodes {
+            let conn = ConnManager::init(ds.clone(), tx.clone());
+            set.spawn(conn.connect(node));
+        }
+        while let Some(_) = set.join_next().await {}
+        nodes = ds.get_random_nodes(only_online_nodes).await;
+        only_online_nodes = !only_online_nodes;
+    }
 }
