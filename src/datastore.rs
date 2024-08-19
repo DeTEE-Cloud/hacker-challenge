@@ -250,6 +250,9 @@ impl Store {
         use rand::RngCore;
         let nodes = self.nodes.lock().await;
         let len = nodes.len();
+        if len == 0 {
+            return Vec::new();
+        }
         let skip = OsRng.next_u64().try_into().unwrap_or(0) % len;
         let mut iter = nodes.iter().cycle().skip(skip);
         let mut random_nodes = vec![];

@@ -27,7 +27,7 @@ impl ConnManager {
     }
 
     async fn connect(self, node_ip: String) {
-        let mut client = UpdateClient::connect(format!("http://{node_ip}:50051"))
+        let mut client = UpdateClient::connect(format!("{node_ip}:31373"))
             .await
             .unwrap();
 
