@@ -35,20 +35,30 @@ impl ConnManager {
         let response = client.get_updates(rx_stream).await.unwrap();
         let mut resp_stream = response.into_inner();
 
-        while let Some(update) = resp_stream.message().await.unwrap() {
+        while let Some(mut update) = resp_stream.message().await.unwrap() {
+
+            // "localhost" IPs need to be changed to the real IP of the counterpart
+            if update.ip == "localhost" {
+                update.ip = node_ip.clone();
+                // since we are connecting TO this server, we have a guarantee that this
+                // server is not behind NAT, so we can set it online
+                update.online = true;
+            }
+
+            // update the entire network in case the information is new
             if self.ds.process_grpc_update(update.clone()).await {
                 if let Err(_) = self.tx.send(update.clone()) {
                     println!("tokio broadcast receivers had an issue consuming the channel");
                 }
             };
         }
-
     }
 }
 
 fn init_connections(ds: Arc<Store>, tx: Sender<NodeUpdate>) -> JoinHandle<()> {
     std::thread::spawn(move || {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
+            // we rotate online and offline nodes, to constantly check new nodes
             let mut only_online_nodes = true;
             loop {
                 let mut set = JoinSet::new();

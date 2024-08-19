@@ -57,21 +57,26 @@ impl Update for MyServer {
                 yield Ok(update);
             }
 
-            if tx.receiver_count() > 10 {
-                yield Err(Status::internal("Already have too many clients. Connect to another server."));
-                return;
-            }
-
             loop {
                 tokio::select! {
                     Some(msg) = inbound.next() => {
                         match msg {
-                            Ok(update) => {
+                            Ok(mut update) => {
+                                if update.ip == "localhost" {
+                                    update.ip = remote_ip.clone();
+                                    // note that we don't set this node online,
+                                    // as it can be behind NAT
+                                }
                                 if ds.process_grpc_update(update.clone()).await {
                                     if let Err(_) = tx.send(update.clone()) {
                                         println!("tokio broadcast receivers had an issue consuming the channel");
                                     }
                                 };
+                                // disconnect client if too many connections are active
+                                if tx.receiver_count() > 9 {
+                                    yield Err(Status::internal("Already have too many clients. Connect to another server."));
+                                    return;
+                                }
                             }
                             Err(e) => {
                                 yield Err(Status::internal(format!("Error receiving client stream: {}", e)));
@@ -80,9 +85,7 @@ impl Update for MyServer {
                         }
                     }
                     Ok(update) = rx.recv() => {
-                        if update.ip != remote_ip {
-                            yield Ok(update);
-                        }
+                        yield Ok(update);
                     }
 
                 }

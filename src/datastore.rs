@@ -182,6 +182,7 @@ impl Store {
         let mut nodes = self.nodes.lock().await;
         match nodes.insert(ip, info.clone()) {
             Some(old_info) => match old_info.pubkey.ne(&info.pubkey) {
+                // TODO: save old private key to disk using SGX Sealing
                 true => Some(old_info.pubkey),
                 false => None,
             },
@@ -199,20 +200,32 @@ impl Store {
         nodes.get(ip).cloned()
     }
 
-    pub async fn cycle_self_key(&self) {
+    /// freshes the keys of the node and returns a protobuf for the network
+    pub async fn reset_localhost_keys(&self) -> NodeUpdate {
         let mut csprng = OsRng;
-        // TODO: save old private key to disk using SGX Sealing
-        let privkey = ed25519_dalek::SigningKey::generate(&mut csprng);
+        let keypair_raw = ed25519_dalek::SigningKey::generate(&mut csprng);
+        let keypair = hex::encode(keypair_raw.as_bytes());
+        let pubkey = keypair_raw.verifying_key();
+        let ip = "localhost".to_string();
+        let updated_at = std::time::SystemTime::now();
+        let online = false;
         self.update_node(
-            "localhost".to_string(),
+            ip.clone(),
             NodeInfo {
-                pubkey: privkey.verifying_key(),
-                updated_at: std::time::SystemTime::now(),
-                online: true,
+                pubkey,
+                updated_at,
+                online,
             },
         )
         .await;
-        self.add_key(privkey.verifying_key(), privkey).await;
+        self.add_key(pubkey, keypair_raw.clone()).await;
+        let updated_at = Some(prost_types::Timestamp::from(updated_at));
+        NodeUpdate {
+            ip,
+            keypair,
+            updated_at,
+            online,
+        }
     }
 
     pub async fn get_full_node_list(&self) -> Vec<NodeUpdate> {
@@ -252,5 +265,12 @@ impl Store {
             }
         }
         random_nodes
+    }
+
+    pub async fn set_online(&self, ip: &str, online: bool) {
+        let mut nodes = self.nodes.lock().await;
+        if let Some(node) = nodes.get_mut(ip) {
+            node.online = online;
+        }
     }
 }
