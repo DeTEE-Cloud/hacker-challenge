@@ -1,4 +1,6 @@
 mod datastore;
+use crate::grpc::challenge::NodeUpdate;
+use tokio::sync::broadcast::Sender;
 use tokio::task::JoinSet;
 mod grpc;
 mod http_server;
@@ -7,17 +9,24 @@ use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::sync::Arc;
 use tokio::sync::broadcast;
+use tokio::time::{sleep, Duration};
+
+async fn cycle_keys(ds: Arc<Store>, tx: Sender<NodeUpdate>) {
+    loop {
+        let _ = tx.send(ds.reset_localhost_keys().await);
+        sleep(Duration::from_secs(60)).await;
+    }
+}
 
 #[tokio::main]
 async fn main() {
     let ds: Arc<Store> = Arc::new(Store::init());
     let (tx, mut _rx) = broadcast::channel(500);
 
-    ds.reset_localhost_keys().await;
-
     let mut long_term_tasks = JoinSet::new();
     let mut init_tasks = JoinSet::new();
 
+    long_term_tasks.spawn(cycle_keys(ds.clone(), tx.clone()));
     long_term_tasks.spawn(http_server::init(ds.clone()));
     long_term_tasks.spawn(grpc::server::MyServer::init(ds.clone(), tx.clone()).start());
 

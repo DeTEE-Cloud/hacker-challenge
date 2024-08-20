@@ -73,19 +73,3 @@ impl ConnManager {
         Ok(())
     }
 }
-
-// pub async fn init_connections(ds: Arc<Store>, tx: Sender<NodeUpdate>) {
-//     let mut nodes = load_init_nodes("detee_challenge_nodes");
-//     // we rotate online and offline nodes, to constantly check new nodes
-//     let mut only_online_nodes = true;
-//     loop {
-//         let mut set = JoinSet::new();
-//         for node in nodes {
-//             let conn = ConnManager::init(ds.clone(), tx.clone());
-//             set.spawn(conn.connect_wrapper(node));
-//         }
-//         while let Some(_) = set.join_next().await {}
-//         nodes = ds.get_random_nodes(only_online_nodes).await;
-//         only_online_nodes = !only_online_nodes;
-//     }
-// }
