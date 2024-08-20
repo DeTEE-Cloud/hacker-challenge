@@ -1,8 +1,7 @@
-#![allow(dead_code)]
 use crate::grpc::challenge::NodeUpdate;
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use rand::rngs::OsRng;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -13,12 +12,13 @@ use tokio::sync::Mutex;
 pub struct NodeInfo {
     pub pubkey: VerifyingKey,
     pub updated_at: SystemTime,
-    pub online: bool,
+    pub public: bool,
 }
 
 /// Needs to be surrounded in an Arc.
 pub struct Store {
     nodes: Mutex<HashMap<IP, NodeInfo>>,
+    conns: Mutex<HashSet<IP>>,
     keys: Mutex<HashMap<VerifyingKey, SigningKey>>,
 }
 pub enum SigningError {
@@ -57,11 +57,23 @@ impl std::fmt::Display for SigningError {
 }
 
 impl Store {
+    // app should exit if any error happens here so unwrap() is good
     pub fn init() -> Self {
         Self {
             nodes: Mutex::new(HashMap::new()),
             keys: Mutex::new(HashMap::new()),
+            conns: Mutex::new(HashSet::new()),
         }
+    }
+
+    pub async fn add_conn(&self, ip: &str) {
+        let mut conns = self.conns.lock().await;
+        conns.insert(ip.to_string());
+    }
+
+    pub async fn delete_conn(&self, ip: &str) {
+        let mut conns = self.conns.lock().await;
+        conns.remove(ip);
     }
 
     pub async fn tabled_node_list(&self) -> String {
@@ -70,7 +82,7 @@ impl Store {
             ip: String,
             pubkey: String,
             age: u64,
-            online: bool,
+            public: bool,
         }
         let mut output = vec![];
         for (ip, node_info) in self.nodes.lock().await.iter() {
@@ -80,12 +92,12 @@ impl Store {
                 .duration_since(node_info.updated_at)
                 .unwrap_or(Duration::ZERO)
                 .as_secs();
-            let online = node_info.online;
+            let public = node_info.public;
             output.push(OutputRow {
                 ip,
                 pubkey,
                 age,
-                online,
+                public,
             });
         }
         Table::new(output).to_string()
@@ -99,8 +111,7 @@ impl Store {
         let key_bytes = hex::decode(pubkey)?;
         let pubkey = VerifyingKey::from_bytes(&key_bytes.as_slice().try_into()?)?;
 
-        let key_store = self.keys.lock().await;
-        let signing_key = match { key_store.get(&pubkey) } {
+        let signing_key = match self.get_privkey(&pubkey).await {
             Some(k) => k,
             None => return Err(SigningError::KeyNotFound),
         };
@@ -154,11 +165,11 @@ impl Store {
         let node_info = NodeInfo {
             pubkey,
             updated_at: updated_at_std,
-            online: node.online,
+            public: node.public,
         };
         if let Some(mut old_node_info) = self.update_node(node.ip, node_info.clone()).await {
-            if !node_info.online {
-                old_node_info.online = false;
+            if !node_info.public {
+                old_node_info.public = false;
             }
             match old_node_info.ne(&node_info) {
                 true => {
@@ -178,15 +189,10 @@ impl Store {
         nodes.insert(ip, info.clone())
     }
 
-    pub async fn remove_node(&self, ip: &str) {
-        let mut nodes = self.nodes.lock().await;
-        nodes.remove(ip);
-    }
-
-    pub async fn get_pubkey(&self, ip: &str) -> Option<NodeInfo> {
-        let nodes = self.nodes.lock().await;
-        nodes.get(ip).cloned()
-    }
+    //    pub async fn remove_node(&self, ip: &str) {
+    //        let mut nodes = self.nodes.lock().await;
+    //        nodes.remove(ip);
+    //    }
 
     pub async fn get_localhost(&self) -> NodeUpdate {
         // these unwrap never fail
@@ -200,7 +206,7 @@ impl Store {
             ip: "localhost".to_string(),
             keypair: hex::encode(keypair.as_bytes()),
             updated_at: Some(prost_types::Timestamp::from(node_info.updated_at)),
-            online: false,
+            public: false,
         }
     }
 
@@ -212,13 +218,13 @@ impl Store {
         let pubkey = keypair_raw.verifying_key();
         let ip = "localhost".to_string();
         let updated_at = std::time::SystemTime::now();
-        let online = false;
+        let public = false;
         self.update_node(
             ip.clone(),
             NodeInfo {
                 pubkey,
                 updated_at,
-                online,
+                public,
             },
         )
         .await;
@@ -228,7 +234,7 @@ impl Store {
             ip,
             keypair,
             updated_at,
-            online,
+            public,
         }
     }
 
@@ -242,42 +248,29 @@ impl Store {
                     ip: ip.to_string(),
                     keypair: hex::encode(signing_key.as_bytes()),
                     updated_at: Some(prost_types::Timestamp::from(node_info.updated_at)),
-                    online: node_info.online,
+                    public: node_info.public,
                 })
             })
             .collect()
     }
 
-    /// you can specify the online argument to get only nodes that are online
-    pub async fn get_random_nodes(&self, online: bool) -> Vec<String> {
+    // returns a random node that does not have an active connection
+    pub async fn get_random_node(&self) -> Option<String> {
         use rand::rngs::OsRng;
         use rand::RngCore;
         let nodes = self.nodes.lock().await;
+        let conns = self.conns.lock().await;
         let len = nodes.len();
         if len == 0 {
-            return Vec::new();
+            return None;
         }
         let skip = OsRng.next_u64().try_into().unwrap_or(0) % len;
-        let mut iter = nodes.iter().cycle().skip(skip);
-        let mut random_nodes = vec![];
-        let mut count = 0;
-        let mut iterations = 0;
-        while count < 3 && iterations < len {
-            if let Some((ip, info)) = iter.next() {
-                if online || info.online {
-                    random_nodes.push(ip.clone());
-                    count -= 1;
-                }
-                iterations += 1;
-            }
-        }
-        random_nodes
-    }
-
-    pub async fn set_online(&self, ip: &str, online: bool) {
-        let mut nodes = self.nodes.lock().await;
-        if let Some(node) = nodes.get_mut(ip) {
-            node.online = online;
-        }
+        nodes
+            .keys()
+            .cycle()
+            .skip(skip)
+            .filter(|k| !conns.contains(*k))
+            .next()
+            .cloned()
     }
 }

@@ -7,7 +7,7 @@ message NodeUpdate {
    string ip = 1;
    string keypair = 2;
    google.protobuf.Timestamp updated_at = 3;
-   bool online = 4;
+   bool public = 4;
 }
 
 service Update {

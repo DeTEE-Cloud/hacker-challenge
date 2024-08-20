@@ -75,7 +75,6 @@ impl Update for MyServer {
                         }
                     }
                     Ok(update) = rx.recv() => {
-                        println!("Sending message.");
                         yield Ok(update);
                         // disconnect client if too many connections are active
                         if tx.receiver_count() > 9 {

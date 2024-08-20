@@ -3,6 +3,8 @@ use tokio::task::JoinSet;
 mod grpc;
 mod http_server;
 use crate::datastore::Store;
+use std::fs::File;
+use std::io::{BufRead, BufReader};
 use std::sync::Arc;
 use tokio::sync::broadcast;
 
@@ -13,13 +15,34 @@ async fn main() {
 
     ds.reset_localhost_keys().await;
 
-    let mut join_set = JoinSet::new();
+    let mut long_term_tasks = JoinSet::new();
+    let mut init_tasks = JoinSet::new();
 
-    join_set.spawn(http_server::init(ds.clone()));
-    join_set.spawn(grpc::server::MyServer::init(ds.clone(), tx.clone()).start());
-    join_set.spawn(grpc::client::init_connections(ds.clone(), tx.clone()));
+    long_term_tasks.spawn(http_server::init(ds.clone()));
+    long_term_tasks.spawn(grpc::server::MyServer::init(ds.clone(), tx.clone()).start());
+
+    let input = File::open("detee_challenge_nodes").unwrap();
+    let buffered = BufReader::new(input);
+    for line in buffered.lines() {
+        init_tasks.spawn(
+            grpc::client::ConnManager::init(ds.clone(), tx.clone()).start_with_node(line.unwrap()),
+        );
+    }
+
+    let mut connection_count = 0;
+    while init_tasks.join_next().await.is_some() {
+        if connection_count < 3 {
+            long_term_tasks.spawn(grpc::client::ConnManager::init(ds.clone(), tx.clone()).start());
+            connection_count += 1;
+        }
+    }
+
+    while connection_count < 3 {
+        long_term_tasks.spawn(grpc::client::ConnManager::init(ds.clone(), tx.clone()).start());
+        connection_count += 1;
+    }
 
     // exit no matter which task finished
-    join_set.join_next().await;
+    long_term_tasks.join_next().await;
     println!("Shutting down...");
 }
