@@ -117,7 +117,8 @@ impl Store {
             None => return Err(SigningError::KeyNotFound),
         };
 
-        let signature = format!("{:?}", signing_key.sign(message.as_bytes()));
+        // let signature = format!("{:?}", signing_key.sign(message.as_bytes()));
+        let signature = hex::encode(signing_key.sign(message.as_bytes()).to_bytes());
 
         Ok(signature)
     }
@@ -189,6 +190,16 @@ impl Store {
 
     /// returns old pubkey if node got updated
     async fn update_node(&self, ip: String, info: NodeInfo) -> Option<NodeInfo> {
+        // if let Some(old_node) = self.nodes.get(&ip) {
+        //     if SystemTime::now()
+        //         .duration_since(old_node.updated_at)
+        //         .unwrap_or(Duration::ZERO)
+        //         .as_secs()
+        //         < 50
+        //     {
+        //         return None;
+        //     }
+        // }
         self.nodes.insert(ip, info.clone())
     }
 

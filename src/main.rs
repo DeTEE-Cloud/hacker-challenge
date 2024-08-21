@@ -9,13 +9,12 @@ use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::sync::Arc;
 use tokio::sync::broadcast;
-use tokio::time::Duration;
+use tokio::time::{sleep, Duration};
 
 async fn cycle_keys(ds: Arc<Store>, tx: Sender<NodeUpdate>) {
-    let mut interval = tokio::time::interval(Duration::from_secs(60));
     loop {
         let _ = tx.send(ds.reset_localhost_keys().await);
-        interval.tick().await;
+        sleep(Duration::from_secs(60)).await;
     }
 }
 

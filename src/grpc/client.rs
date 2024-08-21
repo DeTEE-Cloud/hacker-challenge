@@ -3,7 +3,7 @@ use crate::datastore::Store;
 use crate::grpc::challenge::update_client::UpdateClient;
 use std::sync::Arc;
 use tokio::sync::broadcast::Sender;
-use tokio::time::Duration;
+use tokio::time::{sleep, Duration};
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
 
@@ -23,14 +23,13 @@ impl ConnManager {
     }
 
     pub async fn start(self) {
-        let mut interval = tokio::time::interval(Duration::from_secs(3));
         loop {
             if let Some(node) = self.ds.get_random_node().await {
                 if node != "localhost" {
                     self.connect_wrapper(node.clone()).await;
                 }
             }
-            interval.tick().await;
+            sleep(Duration::from_secs(3)).await;
         }
     }
 

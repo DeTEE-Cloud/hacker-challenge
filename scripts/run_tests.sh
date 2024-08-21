@@ -25,16 +25,26 @@ do
   ip="172.17.0.${i}"
   random_key=$(curl -s "${ip}:31372" | grep true | tail -1 | awk '{ print $4 }')
   message="ValyDoesNotLikeMyCodeSoHeIsSilentAboutIt"
+  mkdir -p .tmp
   status=$(curl -sG \
-    -o /dev/null -w "%{http_code}\n" \
+    -o .tmp/output -w "%{http_code}\n" \
     --data-urlencode "pubkey=${random_key}" \
     --data-urlencode "something=${message}" \
     "172.17.0.${i}:31372/sign")
   
     if (( "$status" != "200" )); then
       echo Container at ip ${ip} could not sign string with key ${random_key}
+      echo The status was $status
+      echo The error was $(cat .tmp/output)
+      echo Output of keys on 172.17.0.${i}:
+      curl 172.17.0.${i}:31372
+      father_of_key=$(curl 172.17.0.${i}:31372 | grep ${random_key} | awk '{ print $2 }')
+      echo Output of keys on ${father_of_key}:
+      curl ${father_of_key}:31372
+      rm -rf .tmp
       exit 1
     fi
 
 done
 echo OK!
+rm -rf .tmp
