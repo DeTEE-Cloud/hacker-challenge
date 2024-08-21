@@ -19,3 +19,8 @@ do
     --env INIT_NODES="172.17.0.2 172.17.0.3 172.17.0.4" \
     hacker-challenge:latest
 done
+
+cd ..
+echo sleeping 3 seconds before starting tests...
+sleep 10
+source ./scripts/run_tests.sh

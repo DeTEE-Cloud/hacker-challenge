@@ -219,16 +219,20 @@ impl Store {
         let ip = "localhost".to_string();
         let updated_at = std::time::SystemTime::now();
         let public = false;
-        self.update_node(
-            ip.clone(),
-            NodeInfo {
-                pubkey,
-                updated_at,
-                public,
-            },
-        )
-        .await;
         self.add_key(pubkey, keypair_raw.clone()).await;
+        if let Some(old_data) = self
+            .update_node(
+                ip.clone(),
+                NodeInfo {
+                    pubkey,
+                    updated_at,
+                    public,
+                },
+            )
+            .await
+        {
+            self.remove_key(&old_data.pubkey).await;
+        };
         let updated_at = Some(prost_types::Timestamp::from(updated_at));
         NodeUpdate {
             ip,

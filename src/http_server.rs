@@ -1,8 +1,25 @@
-use crate::datastore::Store;
+use crate::datastore::{SigningError, Store};
 use std::sync::Arc;
 
 use salvo::affix;
 use salvo::prelude::*;
+
+enum SignError {
+    NoPubkey,
+    NoMessage,
+    Store(SigningError),
+}
+#[async_trait]
+impl Writer for SignError {
+    async fn write(self, _req: &mut Request, _depot: &mut Depot, res: &mut Response) {
+        res.status_code(StatusCode::BAD_REQUEST);
+        match self {
+            SignError::NoPubkey => res.render("pubkey must be specified as GET param"),
+            SignError::NoMessage => res.render("something must be specified as GET param"),
+            SignError::Store(e) => res.render(format!("{e}")),
+        };
+    }
+}
 
 #[handler]
 async fn homepage(depot: &mut Depot) -> String {
@@ -11,21 +28,21 @@ async fn homepage(depot: &mut Depot) -> String {
 }
 
 #[handler]
-async fn sign(req: &mut Request, depot: &mut Depot) -> String {
+async fn sign(req: &mut Request, depot: &mut Depot) -> Result<String, SignError> {
     let ds = depot.obtain::<Arc<Store>>().unwrap();
     let pubkey = match req.query::<String>("pubkey") {
         Some(k) => k,
-        None => return "pubkey must be specified as GET param".to_string(),
+        None => return Err(SignError::NoPubkey),
     };
 
     let something = match req.query::<String>("something") {
         Some(k) => k,
-        None => return "something must be specified as GET param".to_string(),
+        None => return Err(SignError::NoMessage),
     };
 
     match ds.sign_message_with_key(&something, &pubkey).await {
-        Ok(s) => s,
-        Err(e) => e.to_string(),
+        Ok(s) => Ok(s),
+        Err(e) => Err(SignError::Store(e)),
     }
 }
 
