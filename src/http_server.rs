@@ -24,7 +24,7 @@ impl Writer for SignError {
 #[handler]
 async fn homepage(depot: &mut Depot) -> String {
     let ds = depot.obtain::<Arc<Store>>().unwrap();
-    ds.tabled_node_list().await
+    ds.tabled_node_list().await // TODO: make this paginated
 }
 
 #[handler]

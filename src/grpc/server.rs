@@ -62,7 +62,7 @@ impl Update for MyServer {
                                     // note that we don't set this node online,
                                     // as it can be behind NAT
                                 }
-                                if update.ip != "127.0.0.1" && ds.process_grpc_update(update.clone()).await {
+                                if update.ip != "127.0.0.1" && ds.process_node_update(update.clone()).await {
                                     if let Err(_) = tx.send(update.clone()) {
                                         println!("tokio broadcast receivers had an issue consuming the channel");
                                     }

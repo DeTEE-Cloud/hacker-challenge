@@ -3,7 +3,7 @@ use crate::datastore::Store;
 use crate::grpc::challenge::update_client::UpdateClient;
 use std::sync::Arc;
 use tokio::sync::broadcast::Sender;
-use tokio::time::{sleep, Duration};
+use tokio::time::Duration;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
 
@@ -23,13 +23,14 @@ impl ConnManager {
     }
 
     pub async fn start(self) {
+        let mut interval = tokio::time::interval(Duration::from_secs(3));
         loop {
             if let Some(node) = self.ds.get_random_node().await {
                 if node != "localhost" {
                     self.connect_wrapper(node.clone()).await;
                 }
             }
-            sleep(Duration::from_secs(3)).await;
+            interval.tick().await;
         }
     }
 
@@ -51,6 +52,7 @@ impl ConnManager {
         let response = client.get_updates(rx_stream).await?;
         let mut resp_stream = response.into_inner();
 
+        // TODO: this is a hack to send the localhost node to the peer
         let _ = self.tx.send(self.ds.get_localhost().await);
 
         while let Some(mut update) = resp_stream.message().await? {
@@ -63,7 +65,7 @@ impl ConnManager {
             }
 
             // update the entire network in case the information is new
-            if self.ds.process_grpc_update(update.clone()).await {
+            if self.ds.process_node_update(update.clone()).await {
                 if let Err(_) = self.tx.send(update.clone()) {
                     println!("tokio broadcast receivers had an issue consuming the channel");
                 }
