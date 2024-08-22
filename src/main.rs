@@ -1,3 +1,4 @@
+mod persistence;
 mod datastore;
 use crate::grpc::challenge::NodeUpdate;
 use tokio::sync::broadcast::Sender;
