@@ -49,7 +49,7 @@ impl std::fmt::Display for SigningError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let error_message = match self {
             SigningError::CorruptedKey => "The public key is corrupted",
-            SigningError::KeyNotFound => "Did not find the public key",
+            SigningError::KeyNotFound => "Did not find the private key",
         };
         write!(f, "{}", error_message)
     }
@@ -278,5 +278,127 @@ impl Store {
             .cycle()
             .skip(skip)
             .find(|k| !self.conns.contains(k))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dashmap::DashMap;
+    use ed25519_dalek::SigningKey;
+    use rand::rngs::OsRng;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn test_node_info_creation() {
+        let keypair = SigningKey::generate(&mut OsRng);
+        let node_info = NodeInfo {
+            pubkey: keypair.verifying_key(),
+            updated_at: SystemTime::now(),
+            public: true,
+        };
+
+        assert_eq!(node_info.pubkey, keypair.verifying_key());
+        assert!(node_info.updated_at >= UNIX_EPOCH);
+        assert!(node_info.public);
+    }
+
+    #[test]
+    fn test_store_creation() {
+        let store = Store {
+            nodes: DashMap::new(),
+            conns: DashSet::new(),
+            keys: DashMap::new(),
+        };
+
+        assert!(store.nodes.is_empty());
+        assert!(store.conns.is_empty());
+        assert!(store.keys.is_empty());
+    }
+
+    #[test]
+    fn test_signing_error_from_hex_error() {
+        let hex_error: Result<(), hex::FromHexError> =
+            Err(hex::FromHexError::InvalidHexCharacter { c: 'a', index: 0 });
+        let signing_error: SigningError = hex_error.unwrap_err().into();
+
+        match signing_error {
+            SigningError::CorruptedKey => assert!(true),
+            _ => assert!(false, "Expected SigningError::CorruptedKey"),
+        }
+    }
+
+    #[tokio::test]
+    async fn test_sign_message_with_key() {
+        let keypair = SigningKey::generate(&mut OsRng);
+        let pubkey_hex = hex::encode(keypair.verifying_key().as_bytes());
+        let store = Store {
+            nodes: DashMap::new(),
+            conns: DashSet::new(),
+            keys: DashMap::new(),
+        };
+        store.keys.insert(keypair.verifying_key(), keypair);
+
+        let message = "Test message";
+        let result = store.sign_message_with_key(message, &pubkey_hex).await;
+
+        assert!(result.is_ok());
+        if let Ok(signature) = result {
+            assert!(!signature.is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn test_process_node_update() {
+        let keypair = SigningKey::generate(&mut OsRng);
+        let node_update = NodeUpdate {
+            ip: "127.0.0.1".to_string(),
+            keypair: hex::encode(keypair.as_bytes()),
+            updated_at: Some(prost_types::Timestamp {
+                seconds: SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_secs() as i64,
+                nanos: 0,
+            }),
+            public: true,
+        };
+
+        let store = Store {
+            nodes: DashMap::new(),
+            conns: DashSet::new(),
+            keys: DashMap::new(),
+        };
+
+        let result = store.process_node_update(node_update).await;
+
+        assert!(result);
+        assert!(store.nodes.contains_key("127.0.0.1"));
+    }
+
+    #[tokio::test]
+    async fn test_get_full_node_list() {
+        let keypair = SigningKey::generate(&mut OsRng);
+        let node_info = NodeInfo {
+            pubkey: keypair.verifying_key(),
+            updated_at: SystemTime::now(),
+            public: true,
+        };
+
+        let store = Store {
+            nodes: DashMap::new(),
+            conns: DashSet::new(),
+            keys: DashMap::new(),
+        };
+
+        store.nodes.insert("127.0.0.1".to_string(), node_info);
+        store.keys.insert(keypair.verifying_key(), keypair.clone());
+
+        let node_list = store.get_full_node_list().await;
+
+        assert_eq!(node_list.len(), 1);
+        assert_eq!(node_list[0].ip, "127.0.0.1");
+        assert_eq!(node_list[0].keypair, hex::encode(keypair.as_bytes()));
+        assert!(node_list[0].public);
     }
 }

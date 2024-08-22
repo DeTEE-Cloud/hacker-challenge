@@ -3,3 +3,4 @@ build
 detee_challenge_nodes
 .cargo
 .idea
+.tmp
