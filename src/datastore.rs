@@ -290,7 +290,7 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
-    fn test_node_info_creation() {
+    fn node_info_creation() {
         let keypair = SigningKey::generate(&mut OsRng);
         let node_info = NodeInfo {
             pubkey: keypair.verifying_key(),
@@ -304,7 +304,7 @@ mod tests {
     }
 
     #[test]
-    fn test_store_creation() {
+    fn store_creation() {
         let store = Store {
             nodes: DashMap::new(),
             conns: DashSet::new(),
@@ -317,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn test_signing_error_from_hex_error() {
+    fn signing_error_from_hex_error() {
         let hex_error: Result<(), hex::FromHexError> =
             Err(hex::FromHexError::InvalidHexCharacter { c: 'a', index: 0 });
         let signing_error: SigningError = hex_error.unwrap_err().into();
@@ -329,7 +329,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_sign_message_with_key() {
+    async fn sign_message_with_key() {
         let keypair = SigningKey::generate(&mut OsRng);
         let pubkey_hex = hex::encode(keypair.verifying_key().as_bytes());
         let store = Store {
@@ -349,7 +349,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_process_node_update() {
+    async fn process_node_update() {
         let keypair = SigningKey::generate(&mut OsRng);
         let node_update = NodeUpdate {
             ip: "127.0.0.1".to_string(),
@@ -377,7 +377,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_get_full_node_list() {
+    async fn get_full_node_list() {
         let keypair = SigningKey::generate(&mut OsRng);
         let node_info = NodeInfo {
             pubkey: keypair.verifying_key(),
