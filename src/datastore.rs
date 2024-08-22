@@ -174,7 +174,7 @@ impl Store {
         };
         if let Some(mut old_node_info) = self.update_node(node.ip, node_info.clone()).await {
             if !node_info.public {
-                old_node_info.public = false;
+                old_node_info.public = node_info.public;
             }
             match old_node_info.ne(&node_info) {
                 true => {
@@ -191,8 +191,8 @@ impl Store {
     /// returns old pubkey if node got updated
     async fn update_node(&self, ip: String, info: NodeInfo) -> Option<NodeInfo> {
         if let Some(old_node) = self.nodes.get(&ip) {
-            if old_node.updated_at > info.updated_at {
-                return None;
+            if old_node.updated_at >= info.updated_at {
+                return Some(info);
             }
         }
         self.nodes.insert(ip, info.clone())

@@ -13,14 +13,15 @@ use tokio::time::{sleep, Duration};
 
 async fn cycle_keys(ds: Arc<Store>, tx: Sender<NodeUpdate>) {
     loop {
-        let _ = tx.send(ds.reset_localhost_keys().await);
         sleep(Duration::from_secs(60)).await;
+        let _ = tx.send(ds.reset_localhost_keys().await);
     }
 }
 
 #[tokio::main]
 async fn main() {
     let ds: Arc<Store> = Arc::new(Store::init());
+    ds.reset_localhost_keys().await;
     let (tx, mut _rx) = broadcast::channel(500);
 
     let mut long_term_tasks = JoinSet::new();
