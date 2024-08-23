@@ -1,4 +1,5 @@
 use crate::grpc::challenge::NodeUpdate;
+use crate::persistence::FileManager;
 use dashmap::{DashMap, DashSet};
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey, PUBLIC_KEY_LENGTH};
 use rand::rngs::OsRng;
@@ -19,6 +20,7 @@ pub struct Store {
     nodes: DashMap<IP, NodeInfo>,
     conns: DashSet<IP>,
     keys: DashMap<VerifyingKey, SigningKey>,
+    persistence: FileManager,
 }
 pub enum SigningError {
     CorruptedKey,
@@ -57,11 +59,12 @@ impl std::fmt::Display for SigningError {
 
 impl Store {
     // app should exit if any error happens here so unwrap() is good
-    pub fn init() -> Self {
+    pub async fn init(path: &str) -> Self {
         Self {
             nodes: DashMap::new(),
             keys: DashMap::new(),
             conns: DashSet::new(),
+            persistence: FileManager::init(path).await.unwrap(),
         }
     }
 
@@ -73,7 +76,7 @@ impl Store {
         self.conns.remove(ip);
     }
 
-    pub async fn tabled_node_list(&self) -> String {
+    pub async fn tabled_memory_list(&self) -> String {
         #[derive(Tabled)]
         struct OutputRow {
             ip: String,
@@ -99,6 +102,47 @@ impl Store {
                 age,
                 public,
             });
+        }
+        Table::new(output).to_string()
+    }
+
+    pub async fn tabled_disk_list(&self, page: u64) -> String {
+        let mut offset = page.wrapping_mul(10);
+        #[derive(Tabled)]
+        struct OutputRow {
+            id: u64,
+            ip: String,
+            pubkey: String,
+            timestamp: String,
+        }
+        let mut output = vec![];
+        for (ip, keypair, timestamp) in self
+            .persistence
+            .get_page_of_20(offset)
+            .await
+            .unwrap()
+            .iter()
+            .map(|n| {
+                (
+                    n.ip.to_string(),
+                    n.keypair.clone(),
+                    n.joined_at
+                        .duration_since(UNIX_EPOCH)
+                        .unwrap()
+                        .as_secs()
+                        .to_string(),
+                )
+            })
+        {
+            let id = offset;
+            let pubkey = hex::encode(keypair.verifying_key().as_bytes());
+            output.push(OutputRow {
+                id,
+                ip,
+                pubkey,
+                timestamp,
+            });
+            offset += 1;
         }
         Table::new(output).to_string()
     }
@@ -166,13 +210,14 @@ impl Store {
             None => SystemTime::now(),
         };
 
-        self.add_key(pubkey, privkey).await;
+        self.add_key(pubkey, privkey.clone()).await;
         let node_info = NodeInfo {
             pubkey,
             updated_at: updated_at_std,
             public: node.public,
         };
-        if let Some(mut old_node_info) = self.update_node(node.ip, node_info.clone()).await {
+        if let Some(mut old_node_info) = self.update_node(node.ip.clone(), node_info.clone()).await
+        {
             if !node_info.public {
                 old_node_info.public = node_info.public;
             }
@@ -184,6 +229,11 @@ impl Store {
                 false => false,
             }
         } else {
+            if let Ok(persistence_node) = (node.ip.as_str(), privkey, updated_at_std).try_into() {
+                if let Err(e) = self.persistence.append_node(persistence_node).await {
+                    println!("Could not save data to disk: {e}.");
+                }
+            }
             true
         }
     }
@@ -288,6 +338,17 @@ mod tests {
     use ed25519_dalek::SigningKey;
     use rand::rngs::OsRng;
     use std::time::{SystemTime, UNIX_EPOCH};
+    use tokio::fs::File;
+    use tokio::io::AsyncWriteExt;
+
+    async fn setup_file_manager(function: &str) -> std::io::Result<FileManager> {
+        let _ = tokio::fs::create_dir_all(".tmp").await;
+        let path = ".tmp/ds_".to_string() + function;
+        let mut file = File::create(path.clone()).await?;
+        file.flush().await?;
+        drop(file);
+        FileManager::init(&path).await
+    }
 
     #[test]
     fn node_info_creation() {
@@ -303,12 +364,13 @@ mod tests {
         assert!(node_info.public);
     }
 
-    #[test]
-    fn store_creation() {
+    #[tokio::test]
+    async fn store_creation() {
         let store = Store {
             nodes: DashMap::new(),
             conns: DashSet::new(),
             keys: DashMap::new(),
+            persistence: setup_file_manager("store_creation").await.unwrap(),
         };
 
         assert!(store.nodes.is_empty());
@@ -336,6 +398,7 @@ mod tests {
             nodes: DashMap::new(),
             conns: DashSet::new(),
             keys: DashMap::new(),
+            persistence: setup_file_manager("sign_message_with_key").await.unwrap(),
         };
         store.keys.insert(keypair.verifying_key(), keypair);
 
@@ -368,6 +431,7 @@ mod tests {
             nodes: DashMap::new(),
             conns: DashSet::new(),
             keys: DashMap::new(),
+            persistence: setup_file_manager("process_node_update").await.unwrap(),
         };
 
         let result = store.process_node_update(node_update).await;
@@ -389,6 +453,7 @@ mod tests {
             nodes: DashMap::new(),
             conns: DashSet::new(),
             keys: DashMap::new(),
+            persistence: setup_file_manager("get_full_node_list").await.unwrap(),
         };
 
         store.nodes.insert("127.0.0.1".to_string(), node_info);

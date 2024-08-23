@@ -12,6 +12,9 @@ use std::sync::Arc;
 use tokio::sync::broadcast;
 use tokio::time::{sleep, Duration};
 
+const INIT_NODES: &str = "detee_challenge_nodes";
+const DISK_PERSISTENCE: &str = "detee_challenge_node_history";
+
 async fn cycle_keys(ds: Arc<Store>, tx: Sender<NodeUpdate>) {
     loop {
         sleep(Duration::from_secs(60)).await;
@@ -21,7 +24,7 @@ async fn cycle_keys(ds: Arc<Store>, tx: Sender<NodeUpdate>) {
 
 #[tokio::main]
 async fn main() {
-    let ds: Arc<Store> = Arc::new(Store::init());
+    let ds: Arc<Store> = Arc::new(Store::init(DISK_PERSISTENCE).await);
     ds.reset_localhost_keys().await;
     let (tx, mut _rx) = broadcast::channel(500);
 
@@ -32,7 +35,7 @@ async fn main() {
     long_term_tasks.spawn(http_server::init(ds.clone()));
     long_term_tasks.spawn(grpc::server::MyServer::init(ds.clone(), tx.clone()).start());
 
-    let input = File::open("detee_challenge_nodes").unwrap();
+    let input = File::open(INIT_NODES).unwrap();
     let buffered = BufReader::new(input);
     for line in buffered.lines() {
         init_tasks.spawn(

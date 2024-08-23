@@ -51,7 +51,6 @@ impl ConnManager {
         let response = client.get_updates(rx_stream).await?;
         let mut resp_stream = response.into_inner();
 
-        // TODO: this is a hack to send the localhost node to the peer
         let _ = self.tx.send(self.ds.get_localhost().await);
 
         while let Some(mut update) = resp_stream.message().await? {

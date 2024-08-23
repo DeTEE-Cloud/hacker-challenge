@@ -10,7 +10,7 @@ use tokio::sync::Mutex;
 
 const DATA_SIZE: usize = 76;
 
-enum Error {
+pub enum Error {
     CorruptedIP,
 }
 
@@ -21,10 +21,10 @@ impl From<AddrParseError> for Error {
 }
 
 #[derive(Clone)]
-struct Node {
-    ip: Ipv4Addr,
-    keypair: SigningKey,
-    joined_at: SystemTime,
+pub struct Node {
+    pub ip: Ipv4Addr,
+    pub keypair: SigningKey,
+    pub joined_at: SystemTime,
 }
 
 impl TryFrom<(&str, SigningKey, SystemTime)> for Node {
@@ -78,19 +78,19 @@ impl Node {
     }
 }
 
-struct FileManager {
+pub struct FileManager {
     file: Mutex<File>,
 }
 
 impl FileManager {
-    async fn init(path: &str) -> std::io::Result<Self> {
+    pub async fn init(path: &str) -> std::io::Result<Self> {
         let file = File::options().read(true).append(true).open(path).await?;
         Ok(Self {
             file: Mutex::new(file),
         })
     }
 
-    async fn append_node(&self, node: Node) -> std::io::Result<()> {
+    pub async fn append_node(&self, node: Node) -> std::io::Result<()> {
         let mut file = self.file.lock().await;
         file.seek(SeekFrom::End(0)).await?;
         file.write_all(&node.to_bytes()).await?;
@@ -98,7 +98,7 @@ impl FileManager {
         Ok(())
     }
 
-    async fn get_node_by_id(&self, id: u64) -> std::io::Result<Node> {
+    pub async fn get_node_by_id(&self, id: u64) -> std::io::Result<Node> {
         let mut file = self.file.lock().await;
         file.seek(SeekFrom::Start(
             id.wrapping_mul(DATA_SIZE.try_into().unwrap_or(0)),
@@ -111,7 +111,7 @@ impl FileManager {
 
     /// Returns 20 nodes from the disk.
     /// Specify offset (the number of nodes to skip).
-    async fn get_page_of_20(&self, offset: u64) -> std::io::Result<Vec<Node>> {
+    pub async fn get_page_of_20(&self, offset: u64) -> std::io::Result<Vec<Node>> {
         let mut file = self.file.lock().await;
         file.seek(SeekFrom::Start(
             offset
@@ -150,6 +150,7 @@ mod tests {
     fn get_test_file_name(function: &str) -> String {
         TEST_FILE_PREFIX.to_string() + function
     }
+
     async fn setup_test_file(function: &str) -> Result<FileManager> {
         let _ = tokio::fs::create_dir_all(".tmp").await;
         let path = get_test_file_name(function);
