@@ -14,13 +14,13 @@ echo -n "Checking if containers connected to each other... "
 for i in {2..12}
 do
   ip="172.17.0.${i}"
-  curl -s "${ip}:31372/memory" | grep -e true -e false -c | grep 12 > /dev/null ||
+  curl -s "${ip}:31372/memory" | grep -e true -e false -c | grep 52 > /dev/null ||
     echo Container at ip ${ip} did not connect to all other containers.
 done
 echo OK!
 
 echo -n "Checking if containers can sign data... "
-for i in {2..12}
+for i in {2..52}
 do
   ip="172.17.0.${i}"
   random_key=$(curl -s "${ip}:31372/memory" | grep true | tail -1 | awk '{ print $4 }')

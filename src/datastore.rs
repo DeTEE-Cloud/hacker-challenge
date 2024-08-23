@@ -268,10 +268,24 @@ impl Store {
         self.nodes.insert(ip, info.clone())
     }
 
-    //    pub async fn remove_node(&self, ip: &str) {
-    //        let mut nodes = self.nodes.lock().await;
-    //        nodes.remove(ip);
-    //    }
+    pub async fn remove_inactive_nodes(&self) {
+        let mut dangling_pubkeys = Vec::new();
+        self.nodes.retain(|_, v| {
+          let age = SystemTime::now()
+                .duration_since(v.updated_at)
+                .unwrap_or(Duration::ZERO)
+                .as_secs();
+            if age > 120 {
+                dangling_pubkeys.push(v.pubkey.clone());
+                false
+            } else {
+                true
+            }
+        });
+        for pubkey in dangling_pubkeys.iter() {
+            self.keys.remove(pubkey);
+        }
+    }
 
     pub async fn get_localhost(&self) -> NodeUpdate {
         // TODO trigger reset_localhost_keys on error instead of expects

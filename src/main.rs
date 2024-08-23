@@ -19,6 +19,7 @@ async fn cycle_keys(ds: Arc<Store>, tx: Sender<NodeUpdate>) {
     loop {
         sleep(Duration::from_secs(60)).await;
         let _ = tx.send(ds.reset_localhost_keys().await);
+        ds.remove_inactive_nodes().await;
     }
 }
 
