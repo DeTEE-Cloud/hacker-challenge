@@ -13,7 +13,7 @@ docker build -t hacker-challenge:latest .
 
 docker ps -a | grep 'hacker-challenge' | awk '{ print $NF }' | xargs docker rm -f || true
 
-for i in {0..10}
+for i in {0..50}
 do
   docker run -d --name "hacker-challenge_$i" \
     --env INIT_NODES="172.17.0.2 172.17.0.3 172.17.0.4" \

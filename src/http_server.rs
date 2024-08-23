@@ -23,7 +23,7 @@ To access keys that are saved on disk, navigate to /disk. Disk entries are pagin
 You can navigate to a specific page by using get params. Example: https://{ip}/disk?page={number}.
 To sign a random message using a key from disk, use /disk/sign and send the key id as a get param:
 curl -G \
-    --data-urlencode "pubkey_id=1337" \
+    --data-urlencode "key=1337" \
     --data-urlencode "something=YOUR_MESSAGE_HERE" \
     'IP_OF_THE_NODE:31372/disk/sign'
 
@@ -34,6 +34,7 @@ Good luck!
 "#;
 
 enum HTTPError {
+    NoKeyID,
     NoPubkey,
     NoMessage,
     Store(SigningError),
@@ -44,6 +45,7 @@ impl Writer for HTTPError {
     async fn write(self, _req: &mut Request, _depot: &mut Depot, res: &mut Response) {
         res.status_code(StatusCode::BAD_REQUEST);
         match self {
+            HTTPError::NoKeyID => res.render("key ID must be specified as a get param"),
             HTTPError::NoPubkey => res.render("pubkey must be specified as GET param"),
             HTTPError::NoMessage => res.render("something must be specified as GET param"),
             HTTPError::Store(e) => res.render(format!("{e}")),
@@ -92,6 +94,25 @@ async fn disk_list(req: &mut Request, depot: &mut Depot) -> Result<String, HTTPE
     Ok(ds.tabled_disk_list(page).await)
 }
 
+#[handler]
+async fn disk_sign(req: &mut Request, depot: &mut Depot) -> Result<String, HTTPError> {
+    let ds = depot.obtain::<Arc<Store>>().unwrap();
+    let key = match req.query::<u64>("key") {
+        Some(k) => k,
+        None => return Err(HTTPError::NoKeyID),
+    };
+
+    let something = match req.query::<String>("something") {
+        Some(k) => k,
+        None => return Err(HTTPError::NoMessage),
+    };
+
+    match ds.disk_sign_message_with_key(&something, key).await {
+        Ok(s) => Ok(s),
+        Err(e) => Err(HTTPError::Store(e)),
+    }
+}
+
 pub async fn init(ds: Arc<Store>) {
     let acceptor = TcpListener::new("0.0.0.0:31372").bind().await;
     let router = Router::new()
@@ -102,7 +123,11 @@ pub async fn init(ds: Arc<Store>) {
                 .get(memory_list)
                 .push(Router::with_path("sign").get(memory_sign)),
         )
-        .push(Router::with_path("disk").get(disk_list));
+        .push(
+            Router::with_path("disk")
+                .get(disk_list)
+                .push(Router::with_path("sign").get(disk_sign)),
+        );
     println!("{:?}", router);
     Server::new(acceptor).serve(router).await;
 }

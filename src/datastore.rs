@@ -45,6 +45,12 @@ impl From<std::array::TryFromSliceError> for SigningError {
     }
 }
 
+impl From<std::io::Error> for SigningError {
+    fn from(_: std::io::Error) -> Self {
+        Self::CorruptedKey
+    }
+}
+
 type IP = String;
 
 impl std::fmt::Display for SigningError {
@@ -107,7 +113,7 @@ impl Store {
     }
 
     pub async fn tabled_disk_list(&self, page: u64) -> String {
-        let mut offset = page.wrapping_mul(10);
+        let mut offset = page.wrapping_mul(20);
         #[derive(Tabled)]
         struct OutputRow {
             id: u64,
@@ -145,6 +151,20 @@ impl Store {
             offset += 1;
         }
         Table::new(output).to_string()
+    }
+
+    pub async fn disk_sign_message_with_key(
+        &self,
+        message: &str,
+        key_id: u64,
+    ) -> Result<String, SigningError> {
+        let crate::persistence::Node{keypair, ..} =
+            self.persistence.get_node_by_id(key_id).await?;
+
+        // let signature = format!("{:?}", signing_key.sign(message.as_bytes()));
+        let signature = hex::encode(keypair.sign(message.as_bytes()).to_bytes());
+
+        Ok(signature)
     }
 
     pub async fn sign_message_with_key(
