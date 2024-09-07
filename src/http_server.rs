@@ -1,8 +1,10 @@
 use crate::datastore::{SigningError, Store};
+use actix_web::error::ResponseError;
+use actix_web::http::StatusCode;
+use actix_web::{web, App, HttpResponse, HttpServer, Responder, Result};
+use serde::Deserialize;
+use std::fmt;
 use std::sync::Arc;
-
-use salvo::affix;
-use salvo::prelude::*;
 
 const HOMEPAGE: &str = r#"Welcome, beloved hacker!
 
@@ -33,6 +35,7 @@ If you manage to steal a key, contact us at https://detee.cloud
 Good luck!
 "#;
 
+#[derive(Debug)]
 enum HTTPError {
     NoKeyID,
     NoPubkey,
@@ -40,42 +43,53 @@ enum HTTPError {
     Store(SigningError),
 }
 
-#[async_trait]
-impl Writer for HTTPError {
-    async fn write(self, _req: &mut Request, _depot: &mut Depot, res: &mut Response) {
-        res.status_code(StatusCode::BAD_REQUEST);
-        match self {
-            HTTPError::NoKeyID => res.render("key ID must be specified as a get param"),
-            HTTPError::NoPubkey => res.render("pubkey must be specified as GET param"),
-            HTTPError::NoMessage => res.render("something must be specified as GET param"),
-            HTTPError::Store(e) => res.render(format!("{e}")),
-        };
+impl fmt::Display for HTTPError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            HTTPError::NoKeyID => write!(f, "Key ID must be specified as a query param"),
+            HTTPError::NoPubkey => write!(f, "Pubkey must be specified as a query param"),
+            HTTPError::NoMessage => write!(f, "Something must be specified as a query param"),
+            HTTPError::Store(ref err) => write!(f, "{}", err),
+        }
     }
 }
 
-#[handler]
-async fn homepage() -> String {
-    HOMEPAGE.to_string()
+impl ResponseError for HTTPError {
+    fn status_code(&self) -> StatusCode {
+        StatusCode::BAD_REQUEST
+    }
+
+    fn error_response(&self) -> HttpResponse {
+        HttpResponse::BadRequest().body(self.to_string())
+    }
 }
 
-#[handler]
-async fn memory_list(depot: &mut Depot) -> String {
-    let ds = depot.obtain::<Arc<Store>>().unwrap();
-    ds.tabled_memory_list().await // TODO: make this paginated
+#[derive(Deserialize)]
+struct SignQuery {
+    pubkey: Option<String>,
+    something: Option<String>,
+    key: Option<u64>,
+    page: Option<u64>,
 }
 
-#[handler]
-async fn memory_sign(req: &mut Request, depot: &mut Depot) -> Result<String, HTTPError> {
-    let ds = depot.obtain::<Arc<Store>>().unwrap();
-    let pubkey = match req.query::<String>("pubkey") {
-        Some(k) => k,
-        None => return Err(HTTPError::NoPubkey),
-    };
+async fn homepage() -> impl Responder {
+    HttpResponse::Ok().body(HOMEPAGE)
+}
 
-    let something = match req.query::<String>("something") {
-        Some(k) => k,
-        None => return Err(HTTPError::NoMessage),
-    };
+async fn memory_list(store: web::Data<Arc<Store>>) -> impl Responder {
+    let ds = store.get_ref();
+    let list = ds.tabled_memory_list().await; // TODO: make paginated
+    HttpResponse::Ok().body(list)
+}
+
+async fn memory_sign(
+    store: web::Data<Arc<Store>>,
+    req: web::Query<SignQuery>,
+) -> Result<String, HTTPError> {
+    let ds = store.get_ref();
+
+    let pubkey = req.pubkey.clone().ok_or(HTTPError::NoPubkey)?;
+    let something = req.something.clone().ok_or(HTTPError::NoMessage)?;
 
     match ds.sign_message_with_key(&something, &pubkey).await {
         Ok(s) => Ok(s),
@@ -83,29 +97,21 @@ async fn memory_sign(req: &mut Request, depot: &mut Depot) -> Result<String, HTT
     }
 }
 
-#[handler]
-async fn disk_list(req: &mut Request, depot: &mut Depot) -> Result<String, HTTPError> {
-    let ds = depot.obtain::<Arc<Store>>().unwrap();
-    let page = match req.query::<u64>("page") {
-        Some(n) => n,
-        None => 0,
-    };
-
-    Ok(ds.tabled_disk_list(page).await)
+async fn disk_list(store: web::Data<Arc<Store>>, req: web::Query<SignQuery>) -> impl Responder {
+    let ds = store.get_ref();
+    let page = req.page.unwrap_or(0);
+    let list = ds.tabled_disk_list(page).await;
+    HttpResponse::Ok().body(list)
 }
 
-#[handler]
-async fn disk_sign(req: &mut Request, depot: &mut Depot) -> Result<String, HTTPError> {
-    let ds = depot.obtain::<Arc<Store>>().unwrap();
-    let key = match req.query::<u64>("key") {
-        Some(k) => k,
-        None => return Err(HTTPError::NoKeyID),
-    };
+async fn disk_sign(
+    store: web::Data<Arc<Store>>,
+    req: web::Query<SignQuery>,
+) -> Result<String, HTTPError> {
+    let ds = store.get_ref();
 
-    let something = match req.query::<String>("something") {
-        Some(k) => k,
-        None => return Err(HTTPError::NoMessage),
-    };
+    let key = req.key.ok_or(HTTPError::NoKeyID)?;
+    let something = req.something.clone().ok_or(HTTPError::NoMessage)?;
 
     match ds.disk_sign_message_with_key(&something, key).await {
         Ok(s) => Ok(s),
@@ -114,20 +120,24 @@ async fn disk_sign(req: &mut Request, depot: &mut Depot) -> Result<String, HTTPE
 }
 
 pub async fn init(ds: Arc<Store>) {
-    let acceptor = TcpListener::new("0.0.0.0:31372").bind().await;
-    let router = Router::new()
-        .hoop(affix::inject(ds))
-        .get(homepage)
-        .push(
-            Router::with_path("memory")
-                .get(memory_list)
-                .push(Router::with_path("sign").get(memory_sign)),
-        )
-        .push(
-            Router::with_path("disk")
-                .get(disk_list)
-                .push(Router::with_path("sign").get(disk_sign)),
-        );
-    println!("{:?}", router);
-    Server::new(acceptor).serve(router).await;
+    HttpServer::new(move || {
+        App::new()
+            .app_data(web::Data::new(ds.clone()))
+            .route("/", web::get().to(homepage))
+            .service(
+                web::scope("/memory")
+                    .route("", web::get().to(memory_list))
+                    .route("/sign", web::get().to(memory_sign)),
+            )
+            .service(
+                web::scope("/disk")
+                    .route("", web::get().to(disk_list))
+                    .route("/sign", web::get().to(disk_sign)),
+            )
+    })
+    .bind("0.0.0.0:31372")
+    .unwrap()
+    .run()
+    .await
+    .unwrap();
 }

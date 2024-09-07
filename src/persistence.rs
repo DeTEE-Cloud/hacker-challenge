@@ -1,14 +1,17 @@
 #![allow(dead_code)]
-use ed25519_dalek::SigningKey;
-use ed25519_dalek::KEYPAIR_LENGTH;
-use std::net::AddrParseError;
-use std::net::Ipv4Addr;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tokio::fs::File;
-use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, SeekFrom};
-use tokio::sync::Mutex;
+use solana_sdk::signer::keypair::Keypair;
+use std::{
+    net::{AddrParseError, Ipv4Addr},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use tokio::{
+    fs::File,
+    io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, SeekFrom},
+    sync::Mutex,
+};
 
 const DATA_SIZE: usize = 76;
+const KEYPAIR_LENGTH: usize = 64;
 
 pub enum Error {
     CorruptedIP,
@@ -20,21 +23,25 @@ impl From<AddrParseError> for Error {
     }
 }
 
-#[derive(Clone)]
 pub struct Node {
     pub ip: Ipv4Addr,
-    pub keypair: SigningKey,
+    pub keypair: Keypair,
     pub joined_at: SystemTime,
 }
 
-impl TryFrom<(&str, SigningKey, SystemTime)> for Node {
+impl Clone for Node {
+    fn clone(&self) -> Self {
+        let cloned_keypair = Keypair::from_bytes(&self.keypair.to_bytes()).unwrap();
+
+        Node { ip: self.ip, keypair: cloned_keypair, joined_at: self.joined_at }
+    }
+}
+
+impl TryFrom<(&str, Keypair, SystemTime)> for Node {
     type Error = Error;
-    fn try_from(value: (&str, SigningKey, SystemTime)) -> Result<Self, Self::Error> {
-        Ok(Self {
-            ip: value.0.parse()?,
-            keypair: value.1,
-            joined_at: value.2,
-        })
+
+    fn try_from(value: (&str, Keypair, SystemTime)) -> Result<Self, Self::Error> {
+        Ok(Self { ip: value.0.parse()?, keypair: value.1, joined_at: value.2 })
     }
 }
 
@@ -43,21 +50,16 @@ impl Node {
         self.ip.to_string()
     }
 
-    fn signing_key(&self) -> SigningKey {
-        self.keypair.clone()
+    fn signing_key(&self) -> Keypair {
+        Keypair::from_bytes(&self.keypair.to_bytes()).unwrap()
     }
 
     fn to_bytes(self) -> [u8; DATA_SIZE] {
         let mut result = [0; DATA_SIZE];
         result[0..4].copy_from_slice(&self.ip.octets());
-        result[4..68].copy_from_slice(&self.keypair.to_keypair_bytes());
+        result[4..68].copy_from_slice(&self.keypair.to_bytes());
         result[68..DATA_SIZE].copy_from_slice(
-            &self
-                .joined_at
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_secs()
-                .to_le_bytes(),
+            &self.joined_at.duration_since(UNIX_EPOCH).unwrap().as_secs().to_le_bytes(),
         );
         result
     }
@@ -66,15 +68,11 @@ impl Node {
         let ip: [u8; 4] = bytes[0..4].try_into().unwrap();
         let ip: Ipv4Addr = ip.into();
         let keypair: [u8; KEYPAIR_LENGTH] = bytes[4..68].try_into().unwrap();
-        let keypair: SigningKey = SigningKey::from_keypair_bytes(&keypair).unwrap();
+        let keypair: Keypair = Keypair::from_bytes(&keypair).unwrap();
         let joined_at: [u8; 8] = bytes[68..DATA_SIZE].try_into().unwrap();
         let joined_at: u64 = u64::from_le_bytes(joined_at);
         let joined_at = SystemTime::UNIX_EPOCH + Duration::from_secs(joined_at);
-        Self {
-            ip,
-            keypair,
-            joined_at,
-        }
+        Self { ip, keypair, joined_at }
     }
 }
 
@@ -85,9 +83,7 @@ pub struct FileManager {
 impl FileManager {
     pub async fn init(path: &str) -> std::io::Result<Self> {
         let file = File::options().read(true).append(true).open(path).await?;
-        Ok(Self {
-            file: Mutex::new(file),
-        })
+        Ok(Self { file: Mutex::new(file) })
     }
 
     pub async fn append_node(&self, node: Node) -> std::io::Result<()> {
@@ -100,10 +96,7 @@ impl FileManager {
 
     pub async fn get_node_by_id(&self, id: u64) -> std::io::Result<Node> {
         let mut file = self.file.lock().await;
-        file.seek(SeekFrom::Start(
-            id.wrapping_mul(DATA_SIZE.try_into().unwrap_or(0)),
-        ))
-        .await?;
+        file.seek(SeekFrom::Start(id.wrapping_mul(DATA_SIZE.try_into().unwrap_or(0)))).await?;
         let mut node_bytes = [0; DATA_SIZE];
         file.read_exact(&mut node_bytes).await?;
         Ok(Node::from_bytes(node_bytes))
@@ -113,11 +106,7 @@ impl FileManager {
     /// Specify offset (the number of nodes to skip).
     pub async fn get_page_of_20(&self, offset: u64) -> std::io::Result<Vec<Node>> {
         let mut file = self.file.lock().await;
-        file.seek(SeekFrom::Start(
-            offset
-                .wrapping_mul(DATA_SIZE.try_into().unwrap_or(0)),
-        ))
-        .await?;
+        file.seek(SeekFrom::Start(offset.wrapping_mul(DATA_SIZE.try_into().unwrap_or(0)))).await?;
         let mut nodes = Vec::new();
         let mut count = 0;
         loop {
@@ -139,12 +128,9 @@ impl FileManager {
 mod tests {
 
     use super::*;
-    use ed25519_dalek::SigningKey;
-    use rand::rngs::OsRng;
     use rand::Rng;
     use std::io::Result;
-    use tokio::fs::remove_file;
-    use tokio::io::AsyncWriteExt;
+    use tokio::{fs::remove_file, io::AsyncWriteExt};
 
     const TEST_FILE_PREFIX: &str = ".tmp/test_";
     fn get_test_file_name(function: &str) -> String {
@@ -162,11 +148,11 @@ mod tests {
 
     #[test]
     fn node_round_trip() {
-        let keypair = SigningKey::generate(&mut OsRng);
+        let keypair = Keypair::new();
 
         let original_node = Node {
             ip: "192.168.1.1".parse().unwrap(),
-            keypair: keypair.clone(),
+            keypair: Keypair::from_bytes(&keypair.to_bytes()).unwrap(),
             joined_at: SystemTime::now(),
         };
 
@@ -174,21 +160,10 @@ mod tests {
         let restored_node = Node::from_bytes(node_bytes);
 
         assert_eq!(original_node.ip_as_string(), restored_node.ip_as_string());
+        assert_eq!(original_node.keypair.to_bytes(), restored_node.keypair.to_bytes());
         assert_eq!(
-            original_node.keypair.to_keypair_bytes(),
-            restored_node.keypair.to_keypair_bytes()
-        );
-        assert_eq!(
-            original_node
-                .joined_at
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_secs(),
-            restored_node
-                .joined_at
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_secs()
+            original_node.joined_at.duration_since(UNIX_EPOCH).unwrap().as_secs(),
+            restored_node.joined_at.duration_since(UNIX_EPOCH).unwrap().as_secs()
         );
     }
 
@@ -204,12 +179,12 @@ mod tests {
     }
 
     fn get_random_node() -> Node {
-        let keypair = SigningKey::generate(&mut OsRng);
+        let keypair = Keypair::new();
         let mut rng = rand::thread_rng();
         let ipv4 = Ipv4Addr::new(rng.gen(), rng.gen(), rng.gen(), rng.gen());
         Node {
             ip: ipv4,
-            keypair: keypair.clone(),
+            keypair: Keypair::from_bytes(&keypair.to_bytes()).unwrap(),
             joined_at: SystemTime::now(),
         }
     }
@@ -225,11 +200,7 @@ mod tests {
         assert_eq!(node.keypair, retrieved_node.keypair);
         assert_eq!(
             node.joined_at.duration_since(UNIX_EPOCH).unwrap().as_secs(),
-            retrieved_node
-                .joined_at
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_secs()
+            retrieved_node.joined_at.duration_since(UNIX_EPOCH).unwrap().as_secs()
         );
         remove_file(get_test_file_name(function_name)).await?;
         Ok(())
@@ -248,10 +219,7 @@ mod tests {
         manager.append_node(node3.clone()).await.unwrap();
         let retrieved_node2 = manager.get_node_by_id(1).await?;
         assert_eq!(node1.ip_as_string(), retrieved_node1.ip_as_string());
-        assert_eq!(
-            node1.keypair.to_keypair_bytes(),
-            retrieved_node1.keypair.to_keypair_bytes()
-        );
+        assert_eq!(node1.keypair.to_bytes(), retrieved_node1.keypair.to_bytes());
         assert_eq!(node2.ip_as_string(), retrieved_node2.ip_as_string());
         assert_eq!(node2.keypair, retrieved_node2.keypair);
         let retrieved_node3 = manager.get_node_by_id(2).await?;

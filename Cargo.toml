@@ -4,16 +4,17 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+actix-web = "4.9.0"
 async-stream = "0.3.5"
 dashmap = "6.0.1"
-ed25519-dalek = { version = "2.1.1", features = ["rand_core", "serde"] }
 hex = "0.4.3"
 prost = "0.13.1"
 prost-types = "0.13.1"
 rand = "0.8.5"
-salvo = { version = "0.70.0", features = ["affix"] }
+serde = { version = "1.0.210", features = ["derive"] }
+solana-sdk = "2.0.9"
 tabled = "0.16.0"
-tokio = { version = "1.39.2", features = ["macros"] }
+tokio = { version = "1.39.2", features = ["fs", "macros", "rt-multi-thread"] }
 tokio-stream = { version = "0.1.15", features = ["sync"] }
 tonic = "0.12.1"
 
