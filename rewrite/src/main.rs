@@ -1,3 +1,5 @@
+mod grpc;
+mod datastore;
 mod http_server;
 
 use tokio::task::JoinSet;

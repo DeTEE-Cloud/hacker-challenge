@@ -1,10 +1,17 @@
+#![allow(dead_code)]
 use actix_web::{
-    error::ResponseError, get, http::StatusCode, post, web, App, HttpResponse, HttpServer,
-    Responder, Result,
+    // http::StatusCode, error::ResponseError, Result,
+    get,
+    post,
+    web,
+    App,
+    HttpResponse,
+    HttpServer,
+    Responder,
 };
 use rand::Rng;
 use serde::{Deserialize, Serialize};
-use std::{fmt, sync::Arc};
+// use std::{fmt, sync::Arc};
 
 const HOMEPAGE: &str = r#"Welcome, beloved hacker!
 
@@ -56,7 +63,7 @@ struct MintReq {
 }
 
 #[post("/mint")]
-async fn mint(req: web::Json<MintReq>) -> impl Responder {
+async fn mint(_: web::Json<MintReq>) -> impl Responder {
     HttpResponse::Ok().json({})
 }
 
