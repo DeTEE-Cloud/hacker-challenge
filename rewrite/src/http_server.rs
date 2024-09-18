@@ -1,4 +1,5 @@
 #![allow(dead_code)]
+use crate::datastore::Store;
 use actix_web::{
     // http::StatusCode, error::ResponseError, Result,
     get,
@@ -11,6 +12,8 @@ use actix_web::{
 };
 use rand::Rng;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use std::time::SystemTime;
 // use std::{fmt, sync::Arc};
 
 const HOMEPAGE: &str = r#"Welcome, beloved hacker!
@@ -41,20 +44,20 @@ async fn homepage() -> impl Responder {
 }
 
 #[derive(Serialize)]
-struct NodesResp {
-    ip: String,
-    last_keepalive: u64,
-    online: bool,
-    public: bool,
-    mints: u64,
-    mint_requests: u64,
-    ratls_attacks: u64,
+pub struct NodesResp {
+    pub ip: String,
+    pub joined_at: SystemTime,
+    pub last_keepalive: SystemTime,
+    pub mint_requests: u64,
+    pub ratls_attacks: u64,
+    pub ratls_connections: u64,
+    pub public: bool,
+    pub mints: u64,
 }
 
 #[get("/nodes")]
-async fn get_nodes() -> HttpResponse {
-    let mock_nodes = generate_mock_data();
-    HttpResponse::Ok().json(mock_nodes)
+async fn get_nodes(ds: web::Data<Arc<Store>>) -> HttpResponse {
+    HttpResponse::Ok().json(ds.get_http_node_list().await)
 }
 
 #[derive(Deserialize)]
@@ -67,11 +70,10 @@ async fn mint(_: web::Json<MintReq>) -> impl Responder {
     HttpResponse::Ok().json({})
 }
 
-// TODO: init(ds: Arc<Store>)
-pub async fn init() {
+pub async fn init(ds: Arc<Store>) {
     HttpServer::new(move || {
         App::new()
-            // .app_data(web::Data::new(ds.clone()))
+            .app_data(web::Data::new(ds.clone()))
             .service(homepage)
             .service(get_nodes)
             .service(mint)
@@ -83,35 +85,3 @@ pub async fn init() {
     .unwrap();
 }
 
-fn generate_mock_data() -> Vec<NodesResp> {
-    let mut rng = rand::thread_rng();
-    let mut nodes = Vec::new();
-
-    for _ in 0..15 {
-        let ip = format!(
-            "{}.{}.{}.{}",
-            rng.gen_range(1..=255),
-            rng.gen_range(1..=255),
-            rng.gen_range(1..=255),
-            rng.gen_range(1..=255)
-        );
-        let last_keepalive = rng.gen_range(1_000_000..10_000_000);
-        let online = rng.gen_bool(0.5);
-        let public = rng.gen_bool(0.5);
-        let mints = rng.gen_range(0..500);
-        let mint_requests = rng.gen_range(0..1000);
-        let ratls_attacks = rng.gen_range(0..10);
-
-        nodes.push(NodesResp {
-            ip,
-            last_keepalive,
-            online,
-            public,
-            mints,
-            mint_requests,
-            ratls_attacks,
-        });
-    }
-
-    nodes
-}

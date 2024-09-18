@@ -11,6 +11,7 @@ type IP = String;
 pub struct NodeInfo {
     pub started_at: SystemTime,
     pub keepalive: SystemTime,
+    pub mint_requests: u64,
     pub total_mints: u64,
     pub ratls_conns: u64,
     pub ratls_attacks: u64,
@@ -72,7 +73,23 @@ impl Store {
         true
     }
 
-    pub async fn get_full_node_list(&self) -> Vec<NodeUpdate> {
+    pub async fn get_http_node_list(&self) -> Vec<crate::http_server::NodesResp> {
+        self.nodes
+            .iter()
+            .map(|node| crate::http_server::NodesResp {
+                ip: node.key().to_string(),
+                joined_at: node.value().started_at,
+                last_keepalive: node.value().keepalive,
+                mints: node.value().total_mints,
+                ratls_connections: node.value().ratls_conns,
+                ratls_attacks: node.value().ratls_attacks,
+                public: node.value().public,
+                mint_requests: node.value().mint_requests,
+            })
+            .collect()
+    }
+
+    pub async fn get_grpc_node_list(&self) -> Vec<NodeUpdate> {
         self.nodes
             .iter()
             .map(|node| NodeUpdate {

@@ -47,7 +47,7 @@ impl Update for MyServer {
         let ds = self.ds.clone();
 
         let stream = async_stream::stream! {
-            let full_update_list = ds.get_full_node_list().await;
+            let full_update_list = ds.get_grpc_node_list().await;
             for update in full_update_list {
                 yield Ok(update);
             }
