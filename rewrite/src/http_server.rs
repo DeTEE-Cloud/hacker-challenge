@@ -10,10 +10,9 @@ use actix_web::{
     HttpServer,
     Responder,
 };
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use std::time::SystemTime;
-// use std::{fmt, sync::Arc};
 
 const HOMEPAGE: &str = r#"Welcome, beloved hacker!
 
@@ -45,8 +44,8 @@ async fn homepage() -> impl Responder {
 #[derive(Serialize)]
 pub struct NodesResp {
     pub ip: String,
-    pub joined_at: SystemTime,
-    pub last_keepalive: SystemTime,
+    pub joined_at: String,
+    pub last_keepalive: String,
     pub mint_requests: u64,
     pub ratls_attacks: u64,
     pub ratls_connections: u64,
@@ -66,6 +65,7 @@ struct MintReq {
 
 #[post("/mint")]
 async fn mint(ds: web::Data<Arc<Store>>, _: web::Json<MintReq>) -> impl Responder {
+    println!("wat");
     ds.increase_mint_requests();
     HttpResponse::Ok().json({})
 }
@@ -84,4 +84,3 @@ pub async fn init(ds: Arc<Store>) {
     .await
     .unwrap();
 }
-

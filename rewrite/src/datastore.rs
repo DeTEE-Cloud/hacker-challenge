@@ -5,6 +5,7 @@ use dashmap::DashSet;
 use solana_sdk::signature::keypair::Keypair;
 use std::time::SystemTime;
 use std::time::{Duration, UNIX_EPOCH};
+use chrono::{DateTime, Utc};
 
 type IP = String;
 pub const LOCALHOST: &str = "localhost";
@@ -93,7 +94,9 @@ impl Store {
     }
 
     pub fn increase_mint_requests(&self) {
+        println!("increasing localhost");
         if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
+            println!("increasing localhost from {}", localhost_info.mint_requests);
             localhost_info.mint_requests += 1;
         }
     }
@@ -155,15 +158,21 @@ impl Store {
     pub fn get_http_node_list(&self) -> Vec<crate::http_server::NodesResp> {
         self.nodes
             .iter()
-            .map(|node| crate::http_server::NodesResp {
+            .map(|node| {
+                let joined_at: DateTime<Utc> = node.value().started_at.into();
+                let last_keepalive: DateTime<Utc> = node.value().started_at.into();
+                let joined_at = joined_at.format("%Y-%m-%d %H:%M:%S").to_string();
+                let last_keepalive = last_keepalive.format("%Y-%m-%d %H:%M:%S").to_string();
+                crate::http_server::NodesResp {
                 ip: node.key().to_string(),
-                joined_at: node.value().started_at,
-                last_keepalive: node.value().keepalive,
+                joined_at,
+                last_keepalive,
                 mints: node.value().mints,
                 ratls_connections: node.value().ratls_conns,
                 ratls_attacks: node.value().ratls_attacks,
                 public: node.value().public,
                 mint_requests: node.value().mint_requests,
+            }
             })
             .collect()
     }

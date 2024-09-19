@@ -1,11 +1,12 @@
 [package]
-name = "rewrite"
+name = "hacker-challenge"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
 actix-web = "4.9.0"
 async-stream = "0.3.5"
+chrono = "0.4.38"
 dashmap = "6.1.0"
 prost = "0.13.2"
 prost-types = "0.13.2"

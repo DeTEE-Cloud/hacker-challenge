@@ -66,12 +66,14 @@ async fn main() {
     long_term_tasks.spawn(http_server::init(ds.clone()));
     long_term_tasks.spawn(grpc::server::MyServer::init(ds.clone(), tx.clone()).start());
 
-    let input = File::open(INIT_NODES).unwrap();
-    let buffered = BufReader::new(input);
-    for line in buffered.lines() {
-        init_tasks.spawn(
-            grpc::client::ConnManager::init(ds.clone(), tx.clone()).start_with_node(line.unwrap()),
-        );
+    if let Ok(input) = File::open(INIT_NODES) {
+        let buffered = BufReader::new(input);
+        for line in buffered.lines() {
+            init_tasks.spawn(
+                grpc::client::ConnManager::init(ds.clone(), tx.clone())
+                    .start_with_node(line.unwrap()),
+            );
+        }
     }
 
     let mut connection_count = 0;
