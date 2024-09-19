@@ -10,7 +10,6 @@ use actix_web::{
     HttpServer,
     Responder,
 };
-use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -57,7 +56,7 @@ pub struct NodesResp {
 
 #[get("/nodes")]
 async fn get_nodes(ds: web::Data<Arc<Store>>) -> HttpResponse {
-    HttpResponse::Ok().json(ds.get_http_node_list().await)
+    HttpResponse::Ok().json(ds.get_http_node_list())
 }
 
 #[derive(Deserialize)]
@@ -66,7 +65,8 @@ struct MintReq {
 }
 
 #[post("/mint")]
-async fn mint(_: web::Json<MintReq>) -> impl Responder {
+async fn mint(ds: web::Data<Arc<Store>>, _: web::Json<MintReq>) -> impl Responder {
+    ds.increase_mint_requests();
     HttpResponse::Ok().json({})
 }
 

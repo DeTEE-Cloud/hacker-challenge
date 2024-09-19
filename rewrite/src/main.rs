@@ -1,15 +1,29 @@
 mod datastore;
 mod grpc;
 mod http_server;
+use crate::datastore::LOCALHOST;
+use crate::grpc::challenge::NodeUpdate;
+use datastore::Store;
 use solana_sdk::signature::keypair::Keypair;
+use solana_sdk::signer::Signer;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::sync::Arc;
 use tokio::sync::broadcast;
+use tokio::sync::broadcast::Sender;
+use tokio::time::{sleep, Duration};
 
 use tokio::task::JoinSet;
 
 const INIT_NODES: &str = "detee_challenge_nodes";
+
+pub async fn localhost_cron(ds: Arc<Store>, tx: Sender<NodeUpdate>) {
+    loop {
+        sleep(Duration::from_secs(60)).await;
+        let _ = tx.send(ds.get_localhost().to_node_update(LOCALHOST));
+        ds.remove_inactive_nodes();
+    }
+}
 
 async fn get_keypair() -> Keypair {
     let input = match File::open(INIT_NODES) {
@@ -23,7 +37,13 @@ async fn get_keypair() -> Keypair {
     let buffered = BufReader::new(input);
     for line in buffered.lines() {
         match grpc::client::key_grabber(line.unwrap()).await {
-            Ok(keypair) => return keypair,
+            Ok(keypair) => {
+                println!(
+                    "Got keypair from the network. Joining the network using wallet {}.",
+                    keypair.pubkey()
+                );
+                return keypair;
+            }
             Err(e) => {
                 println!("Could not get keypair: {e:?}");
             }
@@ -35,13 +55,14 @@ async fn get_keypair() -> Keypair {
 #[tokio::main]
 async fn main() {
     let keypair = get_keypair().await;
-    let ds = Arc::new(datastore::Store::init(keypair));
+    let ds = Arc::new(Store::init(keypair));
 
     let (tx, mut _rx) = broadcast::channel(500);
 
     let mut long_term_tasks = JoinSet::new();
     let mut init_tasks = JoinSet::new();
 
+    long_term_tasks.spawn(localhost_cron(ds.clone(), tx.clone()));
     long_term_tasks.spawn(http_server::init(ds.clone()));
     long_term_tasks.spawn(grpc::server::MyServer::init(ds.clone(), tx.clone()).start());
 
