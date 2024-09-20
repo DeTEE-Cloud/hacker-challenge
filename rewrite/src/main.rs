@@ -20,7 +20,7 @@ const INIT_NODES: &str = "detee_challenge_nodes";
 pub async fn localhost_cron(ds: Arc<Store>, tx: Sender<NodeUpdate>) {
     loop {
         sleep(Duration::from_secs(60)).await;
-        let _ = tx.send(ds.get_localhost().to_node_update(LOCALHOST));
+        let _ = tx.send((LOCALHOST.to_string(), ds.get_localhost()).into());
         ds.remove_inactive_nodes();
     }
 }

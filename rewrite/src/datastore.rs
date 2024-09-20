@@ -1,11 +1,9 @@
 #![allow(dead_code)]
-use crate::grpc::challenge::NodeUpdate;
-use chrono::{DateTime, Utc};
 use dashmap::DashMap;
 use dashmap::DashSet;
 use solana_sdk::signature::keypair::Keypair;
+use std::time::Duration;
 use std::time::SystemTime;
-use std::time::{Duration, UNIX_EPOCH};
 
 type IP = String;
 pub const LOCALHOST: &str = "localhost";
@@ -33,19 +31,6 @@ impl NodeInfo {
             return true;
         }
         false
-    }
-
-    pub fn to_node_update(self, ip: &str) -> NodeUpdate {
-        NodeUpdate {
-            ip: ip.to_string(),
-            started_at: Some(prost_types::Timestamp::from(self.started_at)),
-            keepalive: Some(prost_types::Timestamp::from(self.keepalive)),
-            mint_requests: self.mint_requests,
-            mints: self.mints,
-            ratls_conns: self.ratls_conns,
-            ratls_attacks: self.ratls_attacks,
-            public: false,
-        }
     }
 }
 
@@ -116,35 +101,7 @@ impl Store {
     ///
     /// On a side note, there are two types of people in this world:
     ///     1. Those that can extrapolate... WAT?
-    pub async fn process_node_update(&self, node: NodeUpdate) -> bool {
-        let ip = node.ip;
-        let started_at: SystemTime = match node.started_at {
-            Some(ts) => {
-                let duration = Duration::new(ts.seconds as u64, ts.nanos as u32);
-                UNIX_EPOCH
-                    .checked_add(duration)
-                    .unwrap_or(SystemTime::now())
-            }
-            None => SystemTime::now(),
-        };
-        let keepalive: SystemTime = match node.keepalive {
-            Some(ts) => {
-                let duration = Duration::new(ts.seconds as u64, ts.nanos as u32);
-                UNIX_EPOCH
-                    .checked_add(duration)
-                    .unwrap_or(SystemTime::now())
-            }
-            None => SystemTime::now(),
-        };
-        let mut node_info = NodeInfo {
-            started_at,
-            keepalive,
-            mint_requests: node.mint_requests,
-            mints: node.mints,
-            ratls_conns: node.ratls_conns,
-            ratls_attacks: node.ratls_attacks,
-            public: node.public,
-        };
+    pub async fn process_node_update(&self, (ip, mut node_info): (String, NodeInfo)) -> bool {
         if let Some(old_node) = self.nodes.get(&ip) {
             if !node_info.newer_than(&old_node) {
                 return false;
@@ -155,42 +112,8 @@ impl Store {
         true
     }
 
-    pub fn get_http_node_list(&self) -> Vec<crate::http_server::NodesResp> {
-        self.nodes
-            .iter()
-            .map(|node| {
-                let joined_at: DateTime<Utc> = node.value().started_at.into();
-                let last_keepalive: DateTime<Utc> = node.value().keepalive.into();
-                let joined_at = joined_at.format("%Y-%m-%d %H:%M:%S").to_string();
-                let last_keepalive = last_keepalive.format("%Y-%m-%d %H:%M:%S").to_string();
-                crate::http_server::NodesResp {
-                    ip: node.key().to_string(),
-                    joined_at,
-                    last_keepalive,
-                    mints: node.value().mints,
-                    ratls_connections: node.value().ratls_conns,
-                    ratls_attacks: node.value().ratls_attacks,
-                    public: node.value().public,
-                    mint_requests: node.value().mint_requests,
-                }
-            })
-            .collect()
-    }
-
-    pub fn get_grpc_node_list(&self) -> Vec<NodeUpdate> {
-        self.nodes
-            .iter()
-            .map(|node| NodeUpdate {
-                ip: node.key().to_string(),
-                started_at: Some(prost_types::Timestamp::from(node.value().started_at)),
-                keepalive: Some(prost_types::Timestamp::from(node.value().keepalive)),
-                mint_requests: node.value().mint_requests,
-                mints: node.value().mints,
-                ratls_conns: node.value().ratls_conns,
-                ratls_attacks: node.value().ratls_attacks,
-                public: node.value().public,
-            })
-            .collect()
+    pub fn get_node_list(&self) -> Vec<(String, NodeInfo)> {
+        self.nodes.clone().into_iter().collect()
     }
 
     // returns a random node that does not have an active connection

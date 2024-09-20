@@ -1,4 +1,5 @@
 #![allow(dead_code)]
+use crate::datastore;
 use crate::datastore::Store;
 use actix_web::{
     // http::StatusCode, error::ResponseError, Result,
@@ -47,15 +48,39 @@ pub struct NodesResp {
     pub joined_at: String,
     pub last_keepalive: String,
     pub mint_requests: u64,
+    pub mints: u64,
     pub ratls_attacks: u64,
     pub ratls_connections: u64,
     pub public: bool,
-    pub mints: u64,
+}
+
+impl From<(String, datastore::NodeInfo)> for NodesResp {
+    fn from((ip, node_info): (String, datastore::NodeInfo)) -> Self {
+        let joined_at: DateTime<Utc> = node_info.started_at.into();
+        let last_keepalive: DateTime<Utc> = node_info.keepalive.into();
+        let joined_at = joined_at.format("%Y-%m-%d %H:%M:%S").to_string();
+        let last_keepalive = last_keepalive.format("%Y-%m-%d %H:%M:%S").to_string();
+        crate::http_server::NodesResp {
+            ip,
+            joined_at,
+            last_keepalive,
+            mints: node_info.mints,
+            ratls_connections: node_info.ratls_conns,
+            ratls_attacks: node_info.ratls_attacks,
+            public: node_info.public,
+            mint_requests: node_info.mint_requests,
+        }
+    }
 }
 
 #[get("/nodes")]
 async fn get_nodes(ds: web::Data<Arc<Store>>) -> HttpResponse {
-    HttpResponse::Ok().json(ds.get_http_node_list())
+    HttpResponse::Ok().json(
+        ds.get_node_list()
+            .into_iter()
+            .map(Into::<NodesResp>::into)
+            .collect::<Vec<NodesResp>>(),
+    )
 }
 
 #[derive(Deserialize)]
