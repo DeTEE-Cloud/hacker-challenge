@@ -14,13 +14,14 @@ message NodeUpdate {
   bool public = 8;
 }
 
-message Keypair {
+message Keys {
   string keypair = 1;
+  string token_address = 2;
 }
 
 message Empty {}
 
 service Update {
-  rpc GetKeypair (Empty) returns (Keypair);
+  rpc GetKeys (Empty) returns (Keys);
   rpc GetUpdates (stream NodeUpdate) returns (stream NodeUpdate);
 }

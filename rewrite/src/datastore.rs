@@ -1,9 +1,9 @@
 #![allow(dead_code)]
 use dashmap::DashMap;
 use dashmap::DashSet;
-use solana_sdk::signature::keypair::Keypair;
 use std::time::Duration;
 use std::time::SystemTime;
+use crate::solana::Client as SolClient;
 
 type IP = String;
 pub const LOCALHOST: &str = "localhost";
@@ -38,7 +38,7 @@ impl NodeInfo {
 /// This means the first node of the network creates the key
 /// Second node will grab the key from the first node
 pub struct Store {
-    key: Keypair,
+    sol_client: SolClient,
     nodes: DashMap<IP, NodeInfo>,
     conns: DashSet<IP>,
     // TODO: write persistence
@@ -46,9 +46,9 @@ pub struct Store {
 }
 
 impl Store {
-    pub fn init(key: Keypair) -> Self {
+    pub fn init(sol_client: SolClient) -> Self {
         let store = Self {
-            key,
+            sol_client,
             nodes: DashMap::new(),
             conns: DashSet::new(),
         };
@@ -67,8 +67,12 @@ impl Store {
         store
     }
 
+    pub fn get_token_address(&self) -> String {
+        self.sol_client.token_address()
+    }
+
     pub fn get_keypair_base58(&self) -> String {
-        self.key.to_base58_string()
+        self.sol_client.get_keypair_base58()
     }
 
     pub fn add_conn(&self, ip: &str) {

@@ -50,7 +50,7 @@ pub struct NodesResp {
     pub mint_requests: u64,
     pub mints: u64,
     pub ratls_attacks: u64,
-    pub ratls_connections: u64,
+    pub total_ratls_conns: u64,
     pub public: bool,
 }
 
@@ -65,7 +65,7 @@ impl From<(String, datastore::NodeInfo)> for NodesResp {
             joined_at,
             last_keepalive,
             mints: node_info.mints,
-            ratls_connections: node_info.ratls_conns,
+            total_ratls_conns: node_info.ratls_conns,
             ratls_attacks: node_info.ratls_attacks,
             public: node_info.public,
             mint_requests: node_info.mint_requests,

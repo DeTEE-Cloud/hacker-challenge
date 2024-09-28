@@ -1,15 +1,17 @@
 #![allow(dead_code)]
 use super::challenge::NodeUpdate;
 use crate::datastore::Store;
+use crate::datastore::LOCALHOST;
 use crate::grpc::challenge::update_client::UpdateClient;
 use crate::grpc::challenge::Empty;
+use solana_sdk::pubkey::Pubkey;
 use solana_sdk::signature::keypair::Keypair;
+use std::str::FromStr;
 use std::sync::Arc;
 use tokio::sync::broadcast::Sender;
 use tokio::time::{sleep, Duration};
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
-use crate::datastore::LOCALHOST;
 
 #[derive(Clone)]
 pub struct ConnManager {
@@ -55,7 +57,9 @@ impl ConnManager {
         let response = client.get_updates(rx_stream).await?;
         let mut resp_stream = response.into_inner();
 
-        let _ = self.tx.send((LOCALHOST.to_string(), self.ds.get_localhost()).into());
+        let _ = self
+            .tx
+            .send((LOCALHOST.to_string(), self.ds.get_localhost()).into());
 
         while let Some(mut update) = resp_stream.message().await? {
             // "localhost" IPs need to be changed to the real IP of the counterpart
@@ -78,13 +82,16 @@ impl ConnManager {
     }
 }
 
-pub async fn key_grabber(node_ip: String) -> Result<Keypair, Box<dyn std::error::Error>> {
+pub async fn key_grabber(node_ip: String) -> Result<(Keypair, Pubkey), Box<dyn std::error::Error>> {
     let mut client = UpdateClient::connect(format!("http://{node_ip}:31373")).await?;
-    let response = client.get_keypair(tonic::Request::new(Empty {})).await?;
-    let response = &response.into_inner().keypair;
-    let keypair = match std::panic::catch_unwind(|| Keypair::from_base58_string(&response)) {
+    let response = client.get_keys(tonic::Request::new(Empty {})).await?;
+    let response = &response.into_inner();
+    let keypair = response.keypair.clone();
+    let keypair = match std::panic::catch_unwind(|| Keypair::from_base58_string(&keypair)) {
         Ok(k) => k,
-        Err(_) => return Err("Could not parse key".into()),
+        Err(_) => return Err("Could not parse keypair.".into()),
     };
-    Ok(keypair)
+    let token_address = Pubkey::from_str(&response.token_address)
+        .map_err(|_| "Could not parse wallet address.".to_string())?;
+    Ok((keypair, token_address))
 }

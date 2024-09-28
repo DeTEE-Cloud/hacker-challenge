@@ -1,10 +1,10 @@
 mod datastore;
 mod grpc;
 mod http_server;
+mod solana;
 use crate::datastore::LOCALHOST;
 use crate::grpc::challenge::NodeUpdate;
 use datastore::Store;
-use solana_sdk::signature::keypair::Keypair;
 use solana_sdk::signer::Signer;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
@@ -12,8 +12,8 @@ use std::sync::Arc;
 use tokio::sync::broadcast;
 use tokio::sync::broadcast::Sender;
 use tokio::time::{sleep, Duration};
-
 use tokio::task::JoinSet;
+use crate::solana::Client as SolClient;
 
 const INIT_NODES: &str = "detee_challenge_nodes";
 
@@ -25,24 +25,25 @@ pub async fn localhost_cron(ds: Arc<Store>, tx: Sender<NodeUpdate>) {
     }
 }
 
-async fn get_keypair() -> Keypair {
+async fn get_sol_client() -> SolClient {
     let input = match File::open(INIT_NODES) {
         Ok(i) => i,
         Err(_) => {
             println!("Could not find remote nodes in the file {INIT_NODES}");
             println!("Starting a new network with a new key...");
-            return Keypair::new();
+            return SolClient::new().await;
         }
     };
     let buffered = BufReader::new(input);
     for line in buffered.lines() {
         match grpc::client::key_grabber(line.unwrap()).await {
-            Ok(keypair) => {
+            Ok(bundle) => {
                 println!(
                     "Got keypair from the network. Joining the network using wallet {}.",
-                    keypair.pubkey()
+                    bundle.0.pubkey()
                 );
-                return keypair;
+                println!("The address of the Token is {}.", bundle.1.to_string());
+                return SolClient::from(bundle.0, bundle.1);
             }
             Err(e) => {
                 println!("Could not get keypair: {e:?}");
@@ -54,8 +55,8 @@ async fn get_keypair() -> Keypair {
 
 #[tokio::main]
 async fn main() {
-    let keypair = get_keypair().await;
-    let ds = Arc::new(Store::init(keypair));
+    let sol_client = get_sol_client().await;
+    let ds = Arc::new(Store::init(sol_client));
 
     let (tx, mut _rx) = broadcast::channel(500);
 

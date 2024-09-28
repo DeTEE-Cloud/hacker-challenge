@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 use super::challenge::update_server::UpdateServer;
-use super::challenge::{Empty, Keypair, NodeUpdate};
+use super::challenge::{Empty, Keys, NodeUpdate};
 use crate::datastore::Store;
 use crate::grpc::challenge::update_server::Update;
 use std::pin::Pin;
@@ -90,11 +90,12 @@ impl Update for MyServer {
         Ok(Response::new(Box::pin(stream) as Self::GetUpdatesStream))
     }
 
-    async fn get_keypair(&self, request: Request<Empty>) -> Result<Response<Keypair>, Status> {
+    async fn get_keys(&self, request: Request<Empty>) -> Result<Response<Keys>, Status> {
         println!("Got a request from {:?}", request.remote_addr());
 
-        let reply = Keypair {
+        let reply = Keys {
             keypair: self.ds.get_keypair_base58(),
+            token_address: self.ds.get_token_address(),
         };
         Ok(Response::new(reply))
     }
