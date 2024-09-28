@@ -13,7 +13,10 @@ prost-types = "0.13.2"
 rand = "0.8.5"
 serde = { version = "1.0.210", features = ["derive"] }
 solana-client = "2.0.11"
+solana-program = "2.0.11"
 solana-sdk = "2.0.10"
+spl-associated-token-account = "5.0.1"
+spl-token = "6.0.0"
 tokio = { version = "1.40.0", features = ["macros", "rt-multi-thread", "fs"] }
 tokio-stream = { version = "0.1.16", features = ["sync"] }
 tonic = "0.12.1"

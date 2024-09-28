@@ -90,9 +90,7 @@ impl Update for MyServer {
         Ok(Response::new(Box::pin(stream) as Self::GetUpdatesStream))
     }
 
-    async fn get_keys(&self, request: Request<Empty>) -> Result<Response<Keys>, Status> {
-        println!("Got a request from {:?}", request.remote_addr());
-
+    async fn get_keys(&self, _request: Request<Empty>) -> Result<Response<Keys>, Status> {
         let reply = Keys {
             keypair: self.ds.get_keypair_base58(),
             token_address: self.ds.get_token_address(),

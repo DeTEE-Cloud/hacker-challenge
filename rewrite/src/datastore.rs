@@ -1,9 +1,9 @@
 #![allow(dead_code)]
+use crate::solana::Client as SolClient;
 use dashmap::DashMap;
 use dashmap::DashSet;
 use std::time::Duration;
 use std::time::SystemTime;
-use crate::solana::Client as SolClient;
 
 type IP = String;
 pub const LOCALHOST: &str = "localhost";
@@ -87,6 +87,14 @@ impl Store {
         if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
             localhost_info.mint_requests += 1;
         }
+    }
+
+    pub fn mint(&self, recipient: &str) -> Result<String, Box<dyn std::error::Error>> {
+        use std::str::FromStr;
+        let recipient = solana_sdk::pubkey::Pubkey::from_str(recipient)?;
+        let sig = self.sol_client.mint(&recipient)?;
+        self.increase_mints();
+        Ok(sig)
     }
 
     pub fn increase_mints(&self) {

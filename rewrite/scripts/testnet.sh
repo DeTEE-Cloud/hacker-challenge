@@ -16,6 +16,8 @@ docker ps -a | grep 'hacker-challenge' | awk '{ print $NF }' | xargs docker rm -
 docker run -d --name "hacker-challenge_0" \
   hacker-challenge:latest
 
+read -p "Created the first container. Press Enter to continue..." </dev/tty
+
 for i in {1..10}
 do
   docker run -d --name "hacker-challenge_$i" \

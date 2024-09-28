@@ -39,10 +39,10 @@ async fn get_sol_client() -> SolClient {
         match grpc::client::key_grabber(line.unwrap()).await {
             Ok(bundle) => {
                 println!(
-                    "Got keypair from the network. Joining the network using wallet {}.",
+                    "Got keypair from the network. Joining the network using wallet {}",
                     bundle.0.pubkey()
                 );
-                println!("The address of the Token is {}.", bundle.1.to_string());
+                println!("The address of the Token is {}", bundle.1.to_string());
                 return SolClient::from(bundle.0, bundle.1);
             }
             Err(e) => {

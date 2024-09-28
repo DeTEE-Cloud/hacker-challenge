@@ -89,10 +89,16 @@ struct MintReq {
 }
 
 #[post("/mint")]
-async fn mint(ds: web::Data<Arc<Store>>, _: web::Json<MintReq>) -> impl Responder {
-    println!("wat");
+async fn mint(ds: web::Data<Arc<Store>>, req: web::Json<MintReq>) -> impl Responder {
     ds.increase_mint_requests();
-    HttpResponse::Ok().json({})
+    let result =
+        actix_web::web::block(move || ds.mint(&req.into_inner().wallet).map_err(|e| e.to_string()))
+            .await
+            .unwrap(); // TODO: check if this can get a BlockingError
+    match result {
+        Ok(s) => HttpResponse::Ok().body(format!(r#"{{ "signature": "{s}"}}"#)),
+        Err(e) => HttpResponse::InternalServerError().body(format!(r#"{{ "error": "{e}"}}"#)),
+    }
 }
 
 pub async fn init(ds: Arc<Store>) {
