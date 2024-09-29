@@ -1,17 +1,16 @@
 #![allow(dead_code)]
 use super::challenge::NodeUpdate;
-use crate::datastore::Store;
-use crate::datastore::LOCALHOST;
-use crate::grpc::challenge::update_client::UpdateClient;
-use crate::grpc::challenge::Empty;
-use solana_sdk::pubkey::Pubkey;
-use solana_sdk::signature::keypair::Keypair;
-use std::str::FromStr;
-use std::sync::Arc;
-use tokio::sync::broadcast::Sender;
-use tokio::time::{sleep, Duration};
-use tokio_stream::wrappers::BroadcastStream;
-use tokio_stream::StreamExt;
+use crate::{
+    datastore::{Store, LOCALHOST},
+    grpc::challenge::{update_client::UpdateClient, Empty},
+};
+use solana_sdk::{pubkey::Pubkey, signature::keypair::Keypair};
+use std::{str::FromStr, sync::Arc};
+use tokio::{
+    sync::broadcast::Sender,
+    time::{sleep, Duration},
+};
+use tokio_stream::{wrappers::BroadcastStream, StreamExt};
 
 #[derive(Clone)]
 pub struct ConnManager {
@@ -57,9 +56,7 @@ impl ConnManager {
         let response = client.get_updates(rx_stream).await?;
         let mut resp_stream = response.into_inner();
 
-        let _ = self
-            .tx
-            .send((LOCALHOST.to_string(), self.ds.get_localhost()).into());
+        let _ = self.tx.send((LOCALHOST.to_string(), self.ds.get_localhost()).into());
 
         while let Some(mut update) = resp_stream.message().await? {
             // "localhost" IPs need to be changed to the real IP of the counterpart

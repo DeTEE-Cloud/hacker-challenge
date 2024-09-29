@@ -1,11 +1,8 @@
 #![allow(dead_code)]
 
-use super::challenge::update_server::UpdateServer;
-use super::challenge::{Empty, Keys, NodeUpdate};
-use crate::datastore::Store;
-use crate::grpc::challenge::update_server::Update;
-use std::pin::Pin;
-use std::sync::Arc;
+use super::challenge::{update_server::UpdateServer, Empty, Keys, NodeUpdate};
+use crate::{datastore::Store, grpc::challenge::update_server::Update};
+use std::{pin::Pin, sync::Arc};
 use tokio::sync::broadcast::Sender;
 use tokio_stream::{Stream, StreamExt};
 use tonic::{transport::Server, Request, Response, Status, Streaming};
@@ -22,11 +19,7 @@ impl MyServer {
 
     pub async fn start(self) {
         let addr = "0.0.0.0:31373".parse().unwrap();
-        if let Err(e) = Server::builder()
-            .add_service(UpdateServer::new(self))
-            .serve(addr)
-            .await
-        {
+        if let Err(e) = Server::builder().add_service(UpdateServer::new(self)).serve(addr).await {
             println!("gRPC server failed: {e:?}");
         };
     }

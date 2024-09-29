@@ -1,9 +1,7 @@
 #![allow(dead_code)]
 use crate::solana::Client as SolClient;
-use dashmap::DashMap;
-use dashmap::DashSet;
-use std::time::Duration;
-use std::time::SystemTime;
+use dashmap::{DashMap, DashSet};
+use std::time::{Duration, SystemTime};
 
 type IP = String;
 pub const LOCALHOST: &str = "localhost";
@@ -21,8 +19,12 @@ pub struct NodeInfo {
 
 impl NodeInfo {
     pub fn newer_than(&self, other_node: &Self) -> bool {
-        if self.keepalive > other_node.keepalive
-            || self.mint_requests > other_node.mint_requests
+        if let Ok(duration) = self.keepalive.duration_since(other_node.keepalive) {
+            if duration > Duration::from_secs(30) {
+                return true;
+            }
+        }
+        if self.mint_requests > other_node.mint_requests
             || self.ratls_attacks > other_node.ratls_attacks
             || self.ratls_conns > other_node.ratls_conns
             || self.mints > other_node.mints
@@ -45,11 +47,7 @@ pub struct Store {
 
 impl Store {
     pub fn init(sol_client: SolClient) -> Self {
-        let store = Self {
-            sol_client,
-            nodes: DashMap::new(),
-            conns: DashSet::new(),
-        };
+        let store = Self { sol_client, nodes: DashMap::new(), conns: DashSet::new() };
         store.nodes.insert(
             LOCALHOST.to_string(),
             NodeInfo {
@@ -124,6 +122,7 @@ impl Store {
             }
             node_info.public = node_info.public || old_node.public;
         }
+        println!("Inserting: {}, {:?}", ip, node_info);
         self.nodes.insert(ip, node_info);
         true
     }
@@ -150,10 +149,8 @@ impl Store {
 
     pub fn remove_inactive_nodes(&self) {
         self.nodes.retain(|_, v| {
-            let age = SystemTime::now()
-                .duration_since(v.keepalive)
-                .unwrap_or(Duration::ZERO)
-                .as_secs();
+            let age =
+                SystemTime::now().duration_since(v.keepalive).unwrap_or(Duration::ZERO).as_secs();
             if age > 600 {
                 false
             } else {
