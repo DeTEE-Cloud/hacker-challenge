@@ -41,8 +41,6 @@ pub struct Store {
     sol_client: SolClient,
     nodes: DashMap<IP, NodeInfo>,
     conns: DashSet<IP>,
-    // TODO: write persistence
-    // persistence: FileManager,
 }
 
 impl Store {
@@ -89,18 +87,24 @@ impl Store {
         }
     }
 
+    pub fn increase_mints(&self) {
+        if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
+            localhost_info.mints += 1;
+        }
+    }
+
+    pub fn increase_ratls_conns(&self) {
+        if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
+            localhost_info.ratls_conns += 1;
+        }
+    }
+
     pub fn mint(&self, recipient: &str) -> Result<String, Box<dyn std::error::Error>> {
         use std::str::FromStr;
         let recipient = solana_sdk::pubkey::Pubkey::from_str(recipient)?;
         let sig = self.sol_client.mint(&recipient)?;
         self.increase_mints();
         Ok(sig)
-    }
-
-    pub fn increase_mints(&self) {
-        if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
-            localhost_info.mints += 1;
-        }
     }
 
     pub fn get_localhost(&self) -> NodeInfo {

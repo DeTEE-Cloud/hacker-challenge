@@ -1,21 +1,24 @@
 mod datastore;
 mod grpc;
 mod http_server;
+mod persistence;
 mod solana;
-use crate::datastore::LOCALHOST;
-use crate::grpc::challenge::NodeUpdate;
+use crate::{datastore::LOCALHOST, grpc::challenge::NodeUpdate, solana::Client as SolClient};
 use datastore::Store;
 use solana_sdk::signer::Signer;
-use std::fs::File;
-use std::io::{BufRead, BufReader};
-use std::sync::Arc;
-use tokio::sync::broadcast;
-use tokio::sync::broadcast::Sender;
-use tokio::time::{sleep, Duration};
-use tokio::task::JoinSet;
-use crate::solana::Client as SolClient;
+use std::{
+    fs::File,
+    io::{BufRead, BufReader},
+    sync::Arc,
+};
+use tokio::{
+    sync::{broadcast, broadcast::Sender},
+    task::JoinSet,
+    time::{sleep, Duration},
+};
 
 const INIT_NODES: &str = "detee_challenge_nodes";
+const DISK_PERSISTENCE: &str = "TRY_TO_HACK_THIS";
 
 pub async fn localhost_cron(ds: Arc<Store>, tx: Sender<NodeUpdate>) {
     loop {
@@ -26,6 +29,16 @@ pub async fn localhost_cron(ds: Arc<Store>, tx: Sender<NodeUpdate>) {
 }
 
 async fn get_sol_client() -> SolClient {
+    match crate::persistence::Data::read(DISK_PERSISTENCE).await {
+        Ok(data) => {
+            let (keypair, token) = data.parse();
+            println!("Found the following wallet saved to disk: {}", keypair.pubkey());
+            println!("Loading token mint address {}", token);
+            return SolClient::from(keypair, token);
+        }
+        Err(e) => println!("Did not find old pubkeys saved to disk: {e}"),
+    };
+
     let input = match File::open(INIT_NODES) {
         Ok(i) => i,
         Err(_) => {
@@ -43,6 +56,11 @@ async fn get_sol_client() -> SolClient {
                     bundle.0.pubkey()
                 );
                 println!("The address of the Token is {}", bundle.1.to_string());
+                println!("Saving this data to disk in the file {DISK_PERSISTENCE}");
+                let disk_data = crate::persistence::Data::init_from(&bundle.0, &bundle.1).await;
+                if let Err(e) = disk_data.write(DISK_PERSISTENCE).await {
+                    println!("Could not save data to disk due to: {e}");
+                }
                 return SolClient::from(bundle.0, bundle.1);
             }
             Err(e) => {
