@@ -67,6 +67,10 @@ impl Store {
         self.sol_client.token_address()
     }
 
+    pub fn get_pubkey_base58(&self) -> String {
+        self.sol_client.wallet_address()
+    }
+
     pub fn get_keypair_base58(&self) -> String {
         self.sol_client.get_keypair_base58()
     }
