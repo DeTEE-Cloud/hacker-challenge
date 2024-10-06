@@ -1,15 +1,12 @@
 #!/bin/bash
-script_dir=$(dirname "$0") 
-cd "${script_dir}/.."
 set -e
-cargo build --release --target x86_64-unknown-linux-musl
-rm -rf build
-mkdir -p build
-cp ./target/x86_64-unknown-linux-musl/release/hacker-challenge build/
-cp scripts/start.sh build/
-cp scripts/Dockerfile build/
-cd build
 
+# WARNING: Build and package the hacker-challenge first, see README.md
+
+script_dir=$(dirname "$0")
+cd "${script_dir}/.."
+
+cp scripts/challenge.* build/ && cd build
 docker build -t hacker-challenge:latest .
 
 docker ps -a | grep 'hacker-challenge' | awk '{ print $NF }' | xargs docker rm -f || true
