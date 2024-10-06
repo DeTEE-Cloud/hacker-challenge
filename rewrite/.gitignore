@@ -1,0 +1,4 @@
+# Occlum building env
+challenge_instance
+# The challenge bundle
+docker/challenge.tar.gz
