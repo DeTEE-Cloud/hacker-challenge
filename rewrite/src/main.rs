@@ -2,7 +2,9 @@ mod datastore;
 mod grpc;
 mod http_server;
 mod persistence;
+mod sgx;
 mod solana;
+
 use crate::{datastore::LOCALHOST, grpc::challenge::NodeUpdate, solana::Client as SolClient};
 use datastore::Store;
 use solana_sdk::signer::Signer;

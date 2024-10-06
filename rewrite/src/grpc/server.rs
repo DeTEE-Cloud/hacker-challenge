@@ -5,7 +5,7 @@ use crate::{datastore::Store, grpc::challenge::update_server::Update};
 use std::{pin::Pin, sync::Arc};
 use tokio::sync::broadcast::Sender;
 use tokio_stream::{Stream, StreamExt};
-use tonic::{transport::Server, Request, Response, Status, Streaming};
+use tonic::{Request, Response, Status, Streaming};
 
 pub struct MyServer {
     ds: Arc<Store>,
@@ -18,10 +18,90 @@ impl MyServer {
     }
 
     pub async fn start(self) {
-        let addr = "0.0.0.0:31373".parse().unwrap();
-        if let Err(e) = Server::builder().add_service(UpdateServer::new(self)).serve(addr).await {
-            println!("gRPC server failed: {e:?}");
+        use hyper::server::conn::http2::Builder;
+        use hyper_util::{
+            rt::{TokioExecutor, TokioIo},
+            service::TowerToHyperService,
         };
+        use std::sync::Arc;
+        use tokio::net::TcpListener;
+        use tokio_rustls::{rustls::ServerConfig, TlsAcceptor};
+        use tonic::{body::boxed, service::Routes};
+        use tower::{ServiceBuilder, ServiceExt};
+
+        use occlum_ratls::{prelude::*, RaTlsConfigBuilder};
+
+        // TODO: ratls config should be global
+        // TODO: error handling, shouldn't have expects
+
+        let mrsigner_hex = "83E8A0C3ED045D9747ADE06C3BFC70FCA661A4A65FF79A800223621162A88B76";
+        let mrsigner =
+            crate::sgx::mrsigner_from_hex(mrsigner_hex).expect("mrsigner decoding failed");
+        let config = RaTlsConfig::new()
+            .allow_instance_measurement(InstanceMeasurement::new().with_mrsigners(vec![mrsigner]));
+
+        let mut tls = ServerConfig::from_ratls_config(config)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("{}", e)))
+            .expect("failed to create server config");
+        tls.alpn_protocols = vec![b"h2".to_vec()];
+
+        let svc = Routes::new(UpdateServer::new(self)).prepare();
+
+        let http = Builder::new(TokioExecutor::new());
+
+        let listener = TcpListener::bind("0.0.0.0:31373").await.expect("failed to bind listener");
+        let tls_acceptor = TlsAcceptor::from(Arc::new(tls));
+
+        loop {
+            let (conn, addr) = match listener.accept().await {
+                Ok(incoming) => incoming,
+                Err(e) => {
+                    eprintln!("Error accepting connection: {}", e);
+                    continue;
+                }
+            };
+
+            let http = http.clone();
+            let tls_acceptor = tls_acceptor.clone();
+            let svc = svc.clone();
+
+            tokio::spawn(async move {
+                let mut certificates = Vec::new();
+
+                let conn = tls_acceptor
+                    .accept_with(conn, |info| {
+                        if let Some(certs) = info.peer_certificates() {
+                            for cert in certs {
+                                certificates.push(cert.clone());
+                            }
+                        }
+                    })
+                    .await
+                    .unwrap();
+
+                #[derive(Debug)]
+                pub struct ConnInfo {
+                    pub addr: std::net::SocketAddr,
+                    pub certificates: Vec<rustls::pki_types::CertificateDer<'static>>,
+                }
+
+                let extension_layer =
+                    tower_http::add_extension::AddExtensionLayer::new(Arc::new(ConnInfo {
+                        addr,
+                        certificates,
+                    }));
+                let svc = ServiceBuilder::new().layer(extension_layer).service(svc);
+
+                http.serve_connection(
+                    TokioIo::new(conn),
+                    TowerToHyperService::new(
+                        svc.map_request(|req: hyper::Request<_>| req.map(boxed)),
+                    ),
+                )
+                .await
+                .unwrap();
+            });
+        }
     }
 }
 

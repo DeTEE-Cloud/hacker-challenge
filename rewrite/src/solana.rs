@@ -1,16 +1,17 @@
 #![allow(dead_code)]
 use solana_client::rpc_client::RpcClient;
 use solana_program::program_pack::Pack;
-use solana_sdk::pubkey::Pubkey;
-use solana_sdk::signature::keypair::Keypair;
-use solana_sdk::signer::Signer;
-use solana_sdk::system_instruction;
-use solana_sdk::transaction::Transaction;
+use solana_sdk::{
+    pubkey::Pubkey, signature::keypair::Keypair, signer::Signer, system_instruction,
+    transaction::Transaction,
+};
 use spl_associated_token_account::{
     get_associated_token_address, instruction::create_associated_token_account,
 };
-use spl_token::instruction::{initialize_mint, mint_to};
-use spl_token::state::Mint;
+use spl_token::{
+    instruction::{initialize_mint, mint_to},
+    state::Mint,
+};
 use std::error::Error;
 use tokio::time::{sleep, Duration};
 
@@ -27,19 +28,11 @@ impl Client {
         let client = RpcClient::new(RPC_URL);
         let keypair = Keypair::new();
         let token = create_token(&client, &keypair).await;
-        Self {
-            client,
-            keypair,
-            token,
-        }
+        Self { client, keypair, token }
     }
 
     pub fn from(keypair: Keypair, token: Pubkey) -> Self {
-        Self {
-            client: RpcClient::new(RPC_URL),
-            keypair,
-            token,
-        }
+        Self { client: RpcClient::new(RPC_URL), keypair, token }
     }
 
     pub fn mint(&self, recipient: &Pubkey) -> Result<String, Box<dyn std::error::Error>> {
@@ -118,9 +111,7 @@ async fn create_token(client: &RpcClient, keypair: &Keypair) -> Pubkey {
 
     let mint_keypair = Keypair::new();
     let payer = Keypair::from_base58_string(&keypair.to_base58_string());
-    let mint_rent = client
-        .get_minimum_balance_for_rent_exemption(Mint::LEN)
-        .unwrap();
+    let mint_rent = client.get_minimum_balance_for_rent_exemption(Mint::LEN).unwrap();
 
     let create_mint_account_ix = system_instruction::create_account(
         &payer.pubkey(),
@@ -130,14 +121,9 @@ async fn create_token(client: &RpcClient, keypair: &Keypair) -> Pubkey {
         &spl_token::id(),
     );
 
-    let init_mint_ix = initialize_mint(
-        &spl_token::id(),
-        &mint_keypair.pubkey(),
-        &payer.pubkey(),
-        None,
-        9,
-    )
-    .unwrap();
+    let init_mint_ix =
+        initialize_mint(&spl_token::id(), &mint_keypair.pubkey(), &payer.pubkey(), None, 9)
+            .unwrap();
 
     let recent_blockhash = client.get_latest_blockhash().unwrap();
     let tx = Transaction::new_signed_with_payer(

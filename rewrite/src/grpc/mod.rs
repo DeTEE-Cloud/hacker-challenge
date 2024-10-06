@@ -1,17 +1,14 @@
 pub mod client;
 pub mod server;
-use crate::datastore;
-use crate::datastore::NodeInfo;
-use crate::NodeUpdate;
-use std::time::SystemTime;
-use std::time::{Duration, UNIX_EPOCH};
+use crate::{datastore::NodeInfo, NodeUpdate};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub mod challenge {
     tonic::include_proto!("challenge");
 }
 
-impl From<(String, datastore::NodeInfo)> for NodeUpdate {
-    fn from((ip, info): (String, datastore::NodeInfo)) -> Self {
+impl From<(String, NodeInfo)> for NodeUpdate {
+    fn from((ip, info): (String, NodeInfo)) -> Self {
         NodeUpdate {
             ip: ip.to_string(),
             started_at: Some(prost_types::Timestamp::from(info.started_at)),
@@ -25,24 +22,20 @@ impl From<(String, datastore::NodeInfo)> for NodeUpdate {
     }
 }
 
-impl Into<(String, datastore::NodeInfo)> for NodeUpdate {
-    fn into(self) -> (String, datastore::NodeInfo) {
+impl Into<(String, NodeInfo)> for NodeUpdate {
+    fn into(self) -> (String, NodeInfo) {
         let ip = self.ip;
         let started_at: SystemTime = match self.started_at {
             Some(ts) => {
                 let duration = Duration::new(ts.seconds as u64, ts.nanos as u32);
-                UNIX_EPOCH
-                    .checked_add(duration)
-                    .unwrap_or(SystemTime::now())
+                UNIX_EPOCH.checked_add(duration).unwrap_or(SystemTime::now())
             }
             None => SystemTime::now(),
         };
         let keepalive: SystemTime = match self.keepalive {
             Some(ts) => {
                 let duration = Duration::new(ts.seconds as u64, ts.nanos as u32);
-                UNIX_EPOCH
-                    .checked_add(duration)
-                    .unwrap_or(SystemTime::now())
+                UNIX_EPOCH.checked_add(duration).unwrap_or(SystemTime::now())
             }
             None => SystemTime::now(),
         };
