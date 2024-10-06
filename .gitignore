@@ -1,6 +1,5 @@
-target
-build
-detee_challenge_nodes
-.cargo
+**/target
+**/build
+#detee_challenge_nodes
 .idea
 .tmp

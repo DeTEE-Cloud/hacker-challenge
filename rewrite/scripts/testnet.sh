@@ -2,23 +2,26 @@
 set -e
 
 # WARNING: Build and package the hacker-challenge first, see README.md
+# TODO: check if scripts/challenge.tar.gz exists, if not tell to build first
 
 script_dir=$(dirname "$0")
 cd "${script_dir}/.."
 
+rm -rf build && mkdir build
+
 cp scripts/challenge.* build/ && cd build
-docker build -t hacker-challenge:latest .
+docker build -f challenge.Dockerfile -t hacker-challenge:latest .
 
 docker ps -a | grep 'hacker-challenge' | awk '{ print $NF }' | xargs docker rm -f || true
 
-docker run -d --name "hacker-challenge_0" \
+docker run --device /dev/sgx/enclave --device /dev/sgx/provision -d --name "hacker-challenge_0" \
   hacker-challenge:latest
 
-
 cd "../${script_dir}/../../mint_sol"
+# TODO: build the mint_sol as part of the build process
 cargo build --release
 
-sleep 1
+sleep 3
 
 address=$(docker logs hacker-challenge_0 | grep 'SOL' | awk '{ print $NF }')
 
@@ -35,11 +38,12 @@ done
 # for i in {1..10}
 for i in {11..20}
 do
-  docker run -d --name "hacker-challenge_$i" -p 313${i}:31372 \
+  docker run --device /dev/sgx/enclave --device /dev/sgx/provision -d --name "hacker-challenge_$i" -p 313${i}:31372 \
     --env INIT_NODES="172.17.0.2 172.17.0.3 172.17.0.4" \
     hacker-challenge:latest
 done
 
+sleep 3
 
 for i in {11..20}
 do
