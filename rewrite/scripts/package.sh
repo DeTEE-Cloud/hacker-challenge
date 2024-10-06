@@ -14,8 +14,10 @@ if [ "$prerequisites" == "--prep" ]; then
     rustup target add x86_64-unknown-linux-musl
     mkdir -p /root/.ssh
 
+    echo
     echo "docker cp ~/.ssh/config packager:/root/.ssh/config"
     echo "docker cp ~/.ssh/gitea_ed25519 packager:/root/.ssh/gitea_ed25519"
+    echo
     echo "Run above commands in another terminal"
     while true; do
         echo -n "." && sleep 1
