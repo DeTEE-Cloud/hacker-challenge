@@ -38,6 +38,7 @@ base64 = "0.22"
 lazy_static = "1.5"
 # TODO: create a feature for testing, make occlum feature optional and added only if not compiling for testing
 occlum-ratls = { git = "ssh://git@gitea.detee.cloud/vfaychuk/occlum-ratls", features = ["tonic", "occlum"] }
+env_logger = "0.11"
 
 [build-dependencies]
 tonic-build = "0.12"

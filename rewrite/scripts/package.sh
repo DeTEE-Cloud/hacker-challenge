@@ -8,7 +8,7 @@ prerequisites=$1
 
 if [ "$prerequisites" == "--prep" ]; then
     echo "Preparing the packager environment"
-    apt update && apt install openssh-client
+    apt update && apt install -y openssh-client
     rustup install stable-x86_64-unknown-linux-gnu
     rustup default stable
     rustup target add x86_64-unknown-linux-musl
@@ -20,8 +20,7 @@ if [ "$prerequisites" == "--prep" ]; then
     while true; do
         echo -n "." && sleep 1
         if [ -e ~/.ssh/config ] && [ -e ~/.ssh/gitea_ed25519 ]; then
-          echo -n "done"
-          break
+          echo && break
         fi
     done
 

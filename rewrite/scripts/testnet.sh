@@ -64,7 +64,7 @@ docker run --device /dev/sgx/enclave \
            -d hacker-challenge:latest
 while true; do
     echo -n "." && sleep 1
-    docker logs hacker-challenge | grep "SOL" && break
+    docker logs hacker-challenge | grep "SOL" && echo && break
 done
 
 echo "Sending SOL to the root and waiting for the mint"
@@ -72,19 +72,17 @@ address=$(docker logs hacker-challenge | grep 'SOL' | awk '{ print $NF }')
 "${script_dir}"/mint_sol "${address}"
 while true; do
     echo -n "." && sleep 1
-    docker logs hacker-challenge | grep "Mint created" && break
+    docker logs hacker-challenge | grep "Mint created" && echo && break
 done
 
 echo "Creating the cluster"
 for p in {31311..31320}; do
-    echo -n "."
     docker run --device /dev/sgx/enclave \
                --device /dev/sgx/provision \
                --env INIT_NODES="172.17.0.2 172.17.0.3 172.17.0.4" \
                --name "hacker-challenge${p}" -p "${p}:31372" \
                -d hacker-challenge:latest
 done
-
 sleep 5 # Wait for the cluster to start
 
 echo "Running the test mint"

@@ -75,6 +75,8 @@ async fn get_sol_client() -> SolClient {
 
 #[tokio::main]
 async fn main() {
+    env_logger::init_from_env(env_logger::Env::default().default_filter_or("trace"));
+
     let sol_client = get_sol_client().await;
     let ds = Arc::new(Store::init(sol_client));
 
