@@ -15,21 +15,26 @@ if [ "$prerequisites" == "--prep" ]; then
     mkdir -p /root/.ssh
 
     echo
-    echo "docker cp ~/.ssh/config packager:/root/.ssh/config"
-    echo "docker cp ~/.ssh/gitea_ed25519 packager:/root/.ssh/gitea_ed25519"
+    #echo "docker cp ~/.ssh/config packager:/root/.ssh/config"
+    echo "docker cp deploy_ed25519 packager:/root/.ssh/id_ed25519"
     echo
     echo "Run above commands in another terminal"
     while true; do
         echo -n "." && sleep 1
-        if [ -e ~/.ssh/config ] && [ -e ~/.ssh/gitea_ed25519 ]; then
+        if [ -e ~/.ssh/id_ed25519 ]; then
           echo && break
         fi
     done
 
     chown -R root:root /root/.ssh
-    chmod 600 /root/.ssh/gitea_ed25519
+    chmod 600 /root/.ssh/id_ed25519
     ssh-keyscan -H gitea.detee.cloud > ~/.ssh/known_hosts
 fi
+
+echo "Building the occlum fork"
+git clone git@gitea.detee.cloud:SGX/occlum.git
+(cd occlum && make submodule)
+(cd tools/toolchains/utils_lib && ./build.sh)
 
 echo "Building the hacker-challenge signed bundle"
 occlum-cargo build --release
@@ -47,6 +52,7 @@ targets:
     copy:
       - files:
         - /opt/occlum/toolchains/dcap_lib/musl/libocclum_dcap.so.0.1.0
+        - /opt/occlum/toolchains/utils_lib/musl/libutils_dcap.so.0.1.0
 EOF
 
 rm -rf challenge_instance && mkdir challenge_instance && cd challenge_instance

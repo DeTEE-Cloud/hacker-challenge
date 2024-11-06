@@ -29,7 +29,7 @@ impl MyServer {
         use tonic::{body::boxed, service::Routes};
         use tower::{ServiceBuilder, ServiceExt};
 
-        use occlum_ratls::{prelude::*, RaTlsConfigBuilder};
+        use detee_sgx::{prelude::*, RaTlsConfigBuilder};
 
         // TODO: ratls config should be global
         // TODO: error handling, shouldn't have expects

@@ -50,7 +50,7 @@ impl ConnManager {
     async fn connect(&self, node_ip: String) -> Result<(), Box<dyn std::error::Error>> {
         use hyper::Uri;
         use hyper_util::{client::legacy::connect::HttpConnector, rt::TokioExecutor};
-        use occlum_ratls::{prelude::*, RaTlsConfigBuilder};
+        use detee_sgx::{prelude::*, RaTlsConfigBuilder};
         use tokio_rustls::rustls::ClientConfig;
 
         println!("Connecting to {node_ip}...");
@@ -122,7 +122,7 @@ impl ConnManager {
 pub async fn key_grabber(node_ip: String) -> Result<(Keypair, Pubkey), Box<dyn std::error::Error>> {
     use hyper::Uri;
     use hyper_util::{client::legacy::connect::HttpConnector, rt::TokioExecutor};
-    use occlum_ratls::{prelude::*, RaTlsConfigBuilder};
+    use detee_sgx::{prelude::*, RaTlsConfigBuilder};
     use tokio_rustls::rustls::ClientConfig;
 
     println!("Getting key from {node_ip}...");
