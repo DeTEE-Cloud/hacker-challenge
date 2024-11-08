@@ -15,7 +15,7 @@ message NodeUpdate {
 }
 
 message Keys {
-  string keypair = 1;
+  bytes keypair = 1;
   string token_address = 2;
 }
 

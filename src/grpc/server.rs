@@ -136,10 +136,8 @@ impl Update for MyServer {
                                     // note that we don't set this node online,
                                     // as it can be behind NAT
                                 }
-                                if update.ip != "127.0.0.1" && ds.process_node_update(update.clone().into()).await {
-                                    if let Err(_) = tx.send(update.clone()) {
-                                        println!("tokio broadcast receivers had an issue consuming the channel");
-                                    }
+                                if update.ip != "127.0.0.1" && ds.process_node_update(update.clone().into()).await && tx.send(update.clone()).is_err() {
+                                    println!("tokio broadcast receivers had an issue consuming the channel");
                                 };
                             }
                             Err(e) => {
@@ -166,7 +164,7 @@ impl Update for MyServer {
 
     async fn get_keys(&self, _request: Request<Empty>) -> Result<Response<Keys>, Status> {
         let reply = Keys {
-            keypair: self.ds.get_keypair_base58(),
+            keypair: self.ds.get_keypair_bytes(),
             token_address: self.ds.get_token_address(),
         };
         Ok(Response::new(reply))

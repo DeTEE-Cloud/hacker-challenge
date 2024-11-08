@@ -22,17 +22,17 @@ impl From<(String, NodeInfo)> for NodeUpdate {
     }
 }
 
-impl Into<(String, NodeInfo)> for NodeUpdate {
-    fn into(self) -> (String, NodeInfo) {
-        let ip = self.ip;
-        let started_at: SystemTime = match self.started_at {
+impl From<NodeUpdate> for (String, NodeInfo) {
+    fn from(val: NodeUpdate) -> Self {
+        let ip = val.ip;
+        let started_at: SystemTime = match val.started_at {
             Some(ts) => {
                 let duration = Duration::new(ts.seconds as u64, ts.nanos as u32);
                 UNIX_EPOCH.checked_add(duration).unwrap_or(SystemTime::now())
             }
             None => SystemTime::now(),
         };
-        let keepalive: SystemTime = match self.keepalive {
+        let keepalive: SystemTime = match val.keepalive {
             Some(ts) => {
                 let duration = Duration::new(ts.seconds as u64, ts.nanos as u32);
                 UNIX_EPOCH.checked_add(duration).unwrap_or(SystemTime::now())
@@ -42,11 +42,11 @@ impl Into<(String, NodeInfo)> for NodeUpdate {
         let self_info = NodeInfo {
             started_at,
             keepalive,
-            mint_requests: self.mint_requests,
-            mints: self.mints,
-            ratls_conns: self.ratls_conns,
-            ratls_attacks: self.ratls_attacks,
-            public: self.public,
+            mint_requests: val.mint_requests,
+            mints: val.mints,
+            ratls_conns: val.ratls_conns,
+            ratls_attacks: val.ratls_attacks,
+            public: val.public,
         };
         (ip, self_info)
     }

@@ -21,6 +21,7 @@ use tokio::{
 
 const INIT_NODES: &str = "/host/detee_challenge_nodes";
 const DISK_PERSISTENCE: &str = "TRY_TO_HACK_THIS";
+const MAINTAINED_CONNECTIONS: usize = 3;
 
 pub async fn localhost_cron(ds: Arc<Store>, tx: Sender<NodeUpdate>) {
     loop {
@@ -57,7 +58,7 @@ async fn get_sol_client() -> SolClient {
                     "Got keypair from the network. Joining the network using wallet {}",
                     bundle.0.pubkey()
                 );
-                println!("The address of the Token is {}", bundle.1.to_string());
+                println!("The address of the Token is {}", bundle.1);
                 println!("Saving this data to disk in the file {DISK_PERSISTENCE}");
                 let disk_data = crate::persistence::Data::init_from(&bundle.0, &bundle.1).await;
                 if let Err(e) = disk_data.write(DISK_PERSISTENCE).await {
@@ -82,38 +83,27 @@ async fn main() {
 
     let (tx, mut _rx) = broadcast::channel(500);
 
-    let mut long_term_tasks = JoinSet::new();
-    let mut init_tasks = JoinSet::new();
+    let mut tasks = JoinSet::new();
 
-    long_term_tasks.spawn(localhost_cron(ds.clone(), tx.clone()));
-    long_term_tasks.spawn(http_server::init(ds.clone()));
-    long_term_tasks.spawn(grpc::server::MyServer::init(ds.clone(), tx.clone()).start());
+    tasks.spawn(localhost_cron(ds.clone(), tx.clone()));
+    tasks.spawn(http_server::init(ds.clone()));
+    tasks.spawn(grpc::server::MyServer::init(ds.clone(), tx.clone()).start());
 
-    if let Ok(input) = File::open(INIT_NODES) {
-        let buffered = BufReader::new(input);
-        for line in buffered.lines() {
-            init_tasks.spawn(
+    if let Ok(input) = std::fs::read_to_string(INIT_NODES) {
+        for line in input.lines() {
+            tasks.spawn(
                 grpc::client::ConnManager::init(ds.clone(), tx.clone())
-                    .start_with_node(line.unwrap()),
+                    .start_with_node(line.to_string()),
             );
         }
     }
 
-    let mut connection_count = 0;
-    while init_tasks.join_next().await.is_some() {
-        if connection_count < 3 {
-            long_term_tasks.spawn(grpc::client::ConnManager::init(ds.clone(), tx.clone()).start());
-            connection_count += 1;
-        }
+    for _ in 0..MAINTAINED_CONNECTIONS {
+        tasks.spawn(grpc::client::ConnManager::init(ds.clone(), tx.clone()).start());
     }
 
-    while connection_count < 3 {
-        long_term_tasks.spawn(grpc::client::ConnManager::init(ds.clone(), tx.clone()).start());
-        connection_count += 1;
-    }
+    while let Some(Ok(_)) = tasks.join_next().await {}
 
-    // exit no matter which task finished
-    long_term_tasks.join_next().await;
-
+    // task panicked
     println!("Shutting down...");
 }

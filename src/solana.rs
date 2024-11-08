@@ -57,7 +57,7 @@ impl Client {
     }
 
     fn create_token_account(&self, recipient: &Pubkey) -> Result<Pubkey, Box<dyn Error>> {
-        let address = get_associated_token_address(&recipient, &self.token);
+        let address = get_associated_token_address(recipient, &self.token);
         if self.client.get_account(&address).is_err() {
             let create_token_account_instruction = create_associated_token_account(
                 &self.keypair.pubkey(),
@@ -85,8 +85,8 @@ impl Client {
         self.token.to_string()
     }
 
-    pub fn get_keypair_base58(&self) -> String {
-        self.keypair.to_base58_string()
+    pub fn get_keypair_bytes(&self) -> Vec<u8> {
+        self.keypair.to_bytes().to_vec()
     }
 }
 

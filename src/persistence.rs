@@ -1,10 +1,6 @@
 use serde::{Deserialize, Serialize};
 use solana_sdk::{pubkey::Pubkey, signature::keypair::Keypair};
 use std::str::FromStr;
-use tokio::{
-    fs::File,
-    io::{AsyncReadExt, AsyncWriteExt},
-};
 
 #[derive(Serialize, Deserialize)]
 pub struct Data {
@@ -28,17 +24,14 @@ impl Data {
 
     pub async fn write(self, path: &str) -> Result<(), Box<dyn std::error::Error>> {
         let serialized = serde_json::to_string(&self)?;
-        let mut file = File::create(path).await?;
-        file.write_all(serialized.as_bytes()).await?;
-        file.flush().await?;
-        Ok(())
+        let sealed = detee_sgx::SealingConfig::new()?.seal_data(serialized.into_bytes())?;
+        tokio::fs::write(path, sealed).await.map_err(Into::into)
     }
 
     pub async fn read(path: &str) -> Result<Self, Box<dyn std::error::Error>> {
-        let mut file = File::open(path).await?;
-        let mut contents = String::new();
-        file.read_to_string(&mut contents).await?;
-        Ok(serde_json::from_str(&contents)?)
+        let sealed = tokio::fs::read(path).await?;
+        let serialized = detee_sgx::SealingConfig::new()?.un_seal_data(sealed)?;
+        Ok(serde_json::from_str(&String::from_utf8(serialized)?)?)
     }
 
     pub fn parse(self) -> (Keypair, Pubkey) {

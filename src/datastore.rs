@@ -71,8 +71,8 @@ impl Store {
         self.sol_client.wallet_address()
     }
 
-    pub fn get_keypair_base58(&self) -> String {
-        self.sol_client.get_keypair_base58()
+    pub fn get_keypair_bytes(&self) -> Vec<u8> {
+        self.sol_client.get_keypair_bytes()
     }
 
     pub fn add_conn(&self, ip: &str) {
@@ -155,11 +155,7 @@ impl Store {
         self.nodes.retain(|_, v| {
             let age =
                 SystemTime::now().duration_since(v.keepalive).unwrap_or(Duration::ZERO).as_secs();
-            if age > 600 {
-                false
-            } else {
-                true
-            }
+            age <= 600
         });
     }
 }

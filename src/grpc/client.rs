@@ -48,9 +48,9 @@ impl ConnManager {
     }
 
     async fn connect(&self, node_ip: String) -> Result<(), Box<dyn std::error::Error>> {
+        use detee_sgx::{prelude::*, RaTlsConfigBuilder};
         use hyper::Uri;
         use hyper_util::{client::legacy::connect::HttpConnector, rt::TokioExecutor};
-        use detee_sgx::{prelude::*, RaTlsConfigBuilder};
         use tokio_rustls::rustls::ClientConfig;
 
         println!("Connecting to {node_ip}...");
@@ -108,10 +108,10 @@ impl ConnManager {
             }
 
             // update the entire network in case the information is new
-            if self.ds.process_node_update(update.clone().into()).await {
-                if let Err(_) = self.tx.send(update.clone()) {
-                    println!("tokio broadcast receivers had an issue consuming the channel");
-                }
+            if self.ds.process_node_update(update.clone().into()).await
+                && self.tx.send(update.clone()).is_err()
+            {
+                println!("tokio broadcast receivers had an issue consuming the channel");
             };
         }
 
@@ -120,9 +120,9 @@ impl ConnManager {
 }
 
 pub async fn key_grabber(node_ip: String) -> Result<(Keypair, Pubkey), Box<dyn std::error::Error>> {
+    use detee_sgx::{prelude::*, RaTlsConfigBuilder};
     use hyper::Uri;
     use hyper_util::{client::legacy::connect::HttpConnector, rt::TokioExecutor};
-    use detee_sgx::{prelude::*, RaTlsConfigBuilder};
     use tokio_rustls::rustls::ClientConfig;
 
     println!("Getting key from {node_ip}...");
@@ -163,7 +163,7 @@ pub async fn key_grabber(node_ip: String) -> Result<(Keypair, Pubkey), Box<dyn s
     let response = client.get_keys(tonic::Request::new(Empty {})).await?;
     let response = &response.into_inner();
     let keypair = response.keypair.clone();
-    let keypair = match std::panic::catch_unwind(|| Keypair::from_base58_string(&keypair)) {
+    let keypair = match Keypair::from_bytes(&keypair) {
         Ok(k) => k,
         Err(_) => return Err("Could not parse keypair.".into()),
     };
