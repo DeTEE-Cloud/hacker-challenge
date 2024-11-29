@@ -108,7 +108,7 @@ impl ConnManager {
             }
 
             // update the entire network in case the information is new
-            if self.ds.process_node_update(update.clone().into()).await
+            if self.ds.process_node_update(update.clone().into())
                 && self.tx.send(update.clone()).is_err()
             {
                 println!("tokio broadcast receivers had an issue consuming the channel");

@@ -81,7 +81,7 @@ async fn main() {
     let sol_client = get_sol_client().await;
     let ds = Arc::new(Store::init(sol_client));
 
-    let (tx, mut _rx) = broadcast::channel(500);
+    let (tx, _) = broadcast::channel(500);
 
     let mut tasks = JoinSet::new();
 

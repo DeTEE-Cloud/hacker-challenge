@@ -15,9 +15,11 @@ impl From<(String, NodeInfo)> for NodeUpdate {
             keepalive: Some(prost_types::Timestamp::from(info.keepalive)),
             mint_requests: info.mint_requests,
             mints: info.mints,
-            ratls_conns: info.ratls_conns,
-            ratls_attacks: info.ratls_attacks,
+            mratls_conns: info.mratls_conns,
+            quote_attacks: info.quote_attacks,
             public: info.public,
+            restarts: info.restarts,
+            disk_attacks: info.disk_attacks
         }
     }
 }
@@ -44,9 +46,11 @@ impl From<NodeUpdate> for (String, NodeInfo) {
             keepalive,
             mint_requests: val.mint_requests,
             mints: val.mints,
-            ratls_conns: val.ratls_conns,
-            ratls_attacks: val.ratls_attacks,
+            mratls_conns: val.mratls_conns,
+            quote_attacks: val.quote_attacks,
             public: val.public,
+            restarts: val.restarts,
+            disk_attacks: val.disk_attacks
         };
         (ip, self_info)
     }

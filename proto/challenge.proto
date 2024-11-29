@@ -9,9 +9,11 @@ message NodeUpdate {
   google.protobuf.Timestamp keepalive = 3;
   uint64 mint_requests = 4;
   uint64 mints = 5;
-  uint64 ratls_conns = 6;
-  uint64 ratls_attacks = 7;
+  uint64 mratls_conns = 6;
+  uint64 quote_attacks = 7;
   bool public = 8;
+  uint64 restarts = 9;
+  uint64 disk_attacks = 10;
 }
 
 message Keys {

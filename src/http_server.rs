@@ -39,8 +39,8 @@ impl From<(String, datastore::NodeInfo)> for NodesResp {
             joined_at,
             last_keepalive,
             mints: node_info.mints,
-            total_ratls_conns: node_info.ratls_conns,
-            ratls_attacks: node_info.ratls_attacks,
+            total_ratls_conns: node_info.mratls_conns,
+            ratls_attacks: node_info.quote_attacks,
             public: node_info.public,
             mint_requests: node_info.mint_requests,
         }
@@ -63,12 +63,12 @@ struct MintReq {
 async fn mint(ds: web::Data<Arc<Store>>, req: web::Json<MintReq>) -> impl Responder {
     ds.increase_mint_requests();
     let result =
-        actix_web::web::block(move || ds.mint(&req.into_inner().wallet).map_err(|e| e.to_string()))
+        web::block(move || ds.mint(&req.into_inner().wallet).map_err(|e| e.to_string()))
             .await
             .unwrap(); // TODO: check if this can get a BlockingError
     match result {
-        Ok(s) => HttpResponse::Ok().body(format!(r#"{{ "signature": "{s}"}}"#)),
-        Err(e) => HttpResponse::InternalServerError().body(format!(r#"{{ "error": "{e}"}}"#)),
+        Ok(s) => HttpResponse::Ok().body(format!(r#"{{" signature": "{s} "}}"#)),
+        Err(e) => HttpResponse::InternalServerError().body(format!(r#"{{ "error": "{e}" }}"#)),
     }
 }
 

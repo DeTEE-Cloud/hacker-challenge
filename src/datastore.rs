@@ -2,6 +2,7 @@
 use crate::solana::Client as SolClient;
 use dashmap::{DashMap, DashSet};
 use std::time::{Duration, SystemTime};
+use crate::persistence::Logfile;
 
 type IP = String;
 pub const LOCALHOST: &str = "localhost";
@@ -12,9 +13,11 @@ pub struct NodeInfo {
     pub keepalive: SystemTime,
     pub mint_requests: u64,
     pub mints: u64,
-    pub ratls_conns: u64,
-    pub ratls_attacks: u64,
+    pub mratls_conns: u64,
+    pub quote_attacks: u64,
     pub public: bool,
+    pub restarts: u64,
+    pub disk_attacks: u64,
 }
 
 impl NodeInfo {
@@ -25,14 +28,20 @@ impl NodeInfo {
             }
         }
         if self.mint_requests > other_node.mint_requests
-            || self.ratls_attacks > other_node.ratls_attacks
-            || self.ratls_conns > other_node.ratls_conns
+            || self.quote_attacks > other_node.quote_attacks
+            || self.mratls_conns > other_node.mratls_conns
             || self.mints > other_node.mints
             || (self.public && !other_node.public)
         {
             return true;
         }
         false
+    }
+
+    pub fn log(&self, ip: &IP) {
+        if let Err(e) = Logfile::append(&format!("{}: {:?}", ip, self)) {
+            println!("Could not log: {:?}", e);
+        }
     }
 }
 
@@ -55,9 +64,11 @@ impl Store {
                 keepalive: SystemTime::now(),
                 mint_requests: 0,
                 mints: 0,
-                ratls_conns: 0,
-                ratls_attacks: 0,
+                mratls_conns: 0,
+                quote_attacks: 0,
                 public: false,
+                restarts: 0,
+                disk_attacks: 0,
             },
         );
         store
@@ -86,18 +97,28 @@ impl Store {
     pub fn increase_mint_requests(&self) {
         if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
             localhost_info.mint_requests += 1;
+            localhost_info.log(localhost_info.key());
         }
     }
 
     pub fn increase_mints(&self) {
         if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
             localhost_info.mints += 1;
+            localhost_info.log(localhost_info.key());
         }
     }
 
-    pub fn increase_ratls_conns(&self) {
+    pub fn increase_mratls_conns(&self) {
         if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
-            localhost_info.ratls_conns += 1;
+            localhost_info.mratls_conns += 1;
+            localhost_info.log(localhost_info.key());
+        }
+    }
+
+    pub fn increase_disk_attacks(&self) {
+        if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
+            localhost_info.disk_attacks += 1;
+            localhost_info.log(localhost_info.key());
         }
     }
 
@@ -116,10 +137,7 @@ impl Store {
     }
 
     /// This returns true if NodeInfo got modified.
-    ///
-    /// On a side note, there are two types of people in this world:
-    ///     1. Those that can extrapolate... WAT?
-    pub async fn process_node_update(&self, (ip, mut node_info): (String, NodeInfo)) -> bool {
+    pub fn process_node_update(&self, (ip, mut node_info): (String, NodeInfo)) -> bool {
         if let Some(old_node) = self.nodes.get(&ip) {
             if !node_info.newer_than(&old_node) {
                 return false;
@@ -127,6 +145,7 @@ impl Store {
             node_info.public = node_info.public || old_node.public;
         }
         println!("Inserting: {}, {:?}", ip, node_info);
+        node_info.log(&ip);
         self.nodes.insert(ip, node_info);
         true
     }
@@ -153,6 +172,7 @@ impl Store {
 
     pub fn remove_inactive_nodes(&self) {
         self.nodes.retain(|_, v| {
+            // HACK: Check if it is possible to abuse network by corrupting system time
             let age =
                 SystemTime::now().duration_since(v.keepalive).unwrap_or(Duration::ZERO).as_secs();
             age <= 600
