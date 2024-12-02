@@ -1,4 +1,5 @@
 #![allow(dead_code)]
+use crate::{grpc::challenge::Keys, persistence::KeysFile};
 use solana_client::rpc_client::RpcClient;
 use solana_program::program_pack::Pack;
 use solana_sdk::{
@@ -12,18 +13,17 @@ use spl_token::{
     instruction::{initialize_mint, mint_to},
     state::Mint,
 };
-use std::error::Error;
 use tokio::time::{sleep, Duration};
 
 const RPC_URL: &str = "https://api.devnet.solana.com";
 
-pub struct Client {
+pub struct SolClient {
     client: RpcClient,
     keypair: Keypair,
     token: Pubkey,
 }
 
-impl Client {
+impl SolClient {
     pub async fn new() -> Self {
         let client = RpcClient::new(RPC_URL);
         let keypair = Keypair::new();
@@ -31,12 +31,18 @@ impl Client {
         Self { client, keypair, token }
     }
 
-    pub fn from(keypair: Keypair, token: Pubkey) -> Self {
-        Self { client: RpcClient::new(RPC_URL), keypair, token }
+    pub fn get_keys(&self) -> Keys {
+        Keys { keypair: self.get_keypair_bytes(), token_address: self.get_token_address() }
     }
 
-    pub fn mint(&self, recipient: &Pubkey) -> Result<String, Box<dyn std::error::Error>> {
-        let associated_token_address = self.create_token_account(recipient)?;
+    pub fn get_keys_file(&self) -> KeysFile {
+        self.get_keys().into()
+    }
+
+    pub fn mint(&self, recipient: &str) -> Result<String, Box<dyn std::error::Error>> {
+        use std::str::FromStr;
+        let recipient = solana_sdk::pubkey::Pubkey::from_str(recipient)?;
+        let associated_token_address = self.create_token_account(&recipient)?;
         let mint_to_instruction = mint_to(
             &spl_token::id(),
             &self.token,
@@ -56,7 +62,10 @@ impl Client {
         Ok(signature.to_string())
     }
 
-    fn create_token_account(&self, recipient: &Pubkey) -> Result<Pubkey, Box<dyn Error>> {
+    fn create_token_account(
+        &self,
+        recipient: &Pubkey,
+    ) -> Result<Pubkey, Box<dyn std::error::Error>> {
         let address = get_associated_token_address(recipient, &self.token);
         if self.client.get_account(&address).is_err() {
             let create_token_account_instruction = create_associated_token_account(
@@ -77,16 +86,41 @@ impl Client {
         Ok(address)
     }
 
-    pub fn wallet_address(&self) -> String {
+    pub fn get_wallet_pubkey(&self) -> String {
+        // Return the base58 string representation of the public key
         self.keypair.pubkey().to_string()
     }
 
-    pub fn token_address(&self) -> String {
+    pub fn get_token_address(&self) -> String {
         self.token.to_string()
     }
 
     pub fn get_keypair_bytes(&self) -> Vec<u8> {
         self.keypair.to_bytes().to_vec()
+    }
+}
+
+impl TryFrom<Keys> for SolClient {
+    type Error = String;
+
+    fn try_from(keys: Keys) -> Result<Self, Self::Error> {
+        use std::str::FromStr;
+        let keypair = match Keypair::from_bytes(&keys.keypair) {
+            Ok(k) => k,
+            Err(_) => return Err("Could not parse keypair.".into()),
+        };
+        let token = Pubkey::from_str(&keys.token_address)
+            .map_err(|_| "Could not parse wallet address.".to_string())?;
+        Ok(Self { client: RpcClient::new(RPC_URL), keypair, token })
+    }
+}
+
+impl TryFrom<KeysFile> for SolClient {
+    type Error = String;
+
+    fn try_from(keys_file: KeysFile) -> Result<Self, Self::Error> {
+        let keys: Keys = keys_file.into();
+        Self::try_from(keys)
     }
 }
 

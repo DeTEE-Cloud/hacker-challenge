@@ -12,6 +12,7 @@ prost = "0.13"
 prost-types = "0.13"
 rand = "0.8"
 serde = { version = "1.0", features = ["derive"] }
+serde_with = { version = "3.11", features = ["macros", "base64"] }
 serde_json = "1.0"
 solana-client = "2.0"
 solana-program = "2.0"
@@ -36,8 +37,7 @@ hyper-util = "0.1.7"
 hyper-rustls = { version = "0.27", features = ["http2"] }
 base64 = "0.22"
 lazy_static = "1.5"
-# TODO: create a feature for testing, make occlum feature optional and added only if not compiling for testing
-detee-sgx = { git = "ssh://git@gitea.detee.cloud/SGX/detee-sgx", features = ["tonic", "occlum", "sealing"] }
+detee-sgx = { git = "ssh://git@gitea.detee.cloud/SGX/detee-sgx", branch = "hacker-challenge", features = ["tonic", "occlum", "sealing"] }
 
 
 env_logger = "0.11"

@@ -1,10 +1,9 @@
-#![allow(dead_code)]
-use super::challenge::NodeUpdate;
+use super::challenge::{Keys, NodeUpdate};
 use crate::{
-    datastore::{Store, LOCALHOST},
+    datastore::{State, LOCALHOST},
     grpc::challenge::{update_client::UpdateClient, Empty},
 };
-use solana_sdk::{pubkey::Pubkey, signature::keypair::Keypair};
+use detee_sgx::RaTlsConfig;
 use std::{str::FromStr, sync::Arc};
 use tokio::{
     sync::broadcast::Sender,
@@ -14,13 +13,14 @@ use tokio_stream::{wrappers::BroadcastStream, StreamExt};
 
 #[derive(Clone)]
 pub struct ConnManager {
-    ds: Arc<Store>,
+    state: Arc<State>,
     tx: Sender<NodeUpdate>,
+    ratls_config: RaTlsConfig,
 }
 
 impl ConnManager {
-    pub fn init(ds: Arc<Store>, tx: Sender<NodeUpdate>) -> Self {
-        Self { ds, tx }
+    pub fn init(state: Arc<State>, ratls_config: RaTlsConfig, tx: Sender<NodeUpdate>) -> Self {
+        Self { state, ratls_config, tx }
     }
 
     pub async fn start_with_node(self, node_ip: String) {
@@ -29,7 +29,7 @@ impl ConnManager {
 
     pub async fn start(self) {
         loop {
-            if let Some(node) = self.ds.get_random_node() {
+            if let Some(node) = self.state.get_random_node() {
                 if node != LOCALHOST {
                     self.connect_wrapper(node.clone()).await;
                 }
@@ -39,7 +39,7 @@ impl ConnManager {
     }
 
     async fn connect_wrapper(&self, node_ip: String) {
-        let ds = self.ds.clone();
+        let ds = self.state.clone();
         ds.add_conn(&node_ip);
         if let Err(e) = self.connect(node_ip.clone()).await {
             println!("Client connection for {node_ip} failed: {e:?}");
@@ -48,20 +48,14 @@ impl ConnManager {
     }
 
     async fn connect(&self, node_ip: String) -> Result<(), Box<dyn std::error::Error>> {
-        use detee_sgx::{prelude::*, RaTlsConfigBuilder};
+        use detee_sgx::RaTlsConfigBuilder;
         use hyper::Uri;
         use hyper_util::{client::legacy::connect::HttpConnector, rt::TokioExecutor};
         use tokio_rustls::rustls::ClientConfig;
 
         println!("Connecting to {node_ip}...");
 
-        let mrsigner_hex = "83E8A0C3ED045D9747ADE06C3BFC70FCA661A4A65FF79A800223621162A88B76";
-        let mrsigner =
-            crate::sgx::mrsigner_from_hex(mrsigner_hex).expect("mrsigner decoding failed");
-        let config = RaTlsConfig::new()
-            .allow_instance_measurement(InstanceMeasurement::new().with_mrsigners(vec![mrsigner]));
-
-        let tls = ClientConfig::from_ratls_config(config)
+        let tls = ClientConfig::from_ratls_config(self.ratls_config.clone())
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("{}", e)))?;
 
         let mut http = HttpConnector::new();
@@ -93,10 +87,14 @@ impl ConnManager {
 
         let rx = self.tx.subscribe();
         let rx_stream = BroadcastStream::new(rx).filter_map(|n| n.ok());
-        let response = client.get_updates(rx_stream).await?;
+        let response = client.get_updates(rx_stream).await.map_err(|e| {
+            println!("Error connecting to {node_ip}: {e}");
+            self.state.increase_net_attacks();
+            e
+        })?;
         let mut resp_stream = response.into_inner();
 
-        let _ = self.tx.send((LOCALHOST.to_string(), self.ds.get_localhost()).into());
+        let _ = self.tx.send((LOCALHOST.to_string(), self.state.get_localhost()).into());
 
         while let Some(mut update) = resp_stream.message().await? {
             // "localhost" IPs need to be changed to the real IP of the counterpart
@@ -108,7 +106,7 @@ impl ConnManager {
             }
 
             // update the entire network in case the information is new
-            if self.ds.process_node_update(update.clone().into())
+            if self.state.process_node_update(update.clone().into())
                 && self.tx.send(update.clone()).is_err()
             {
                 println!("tokio broadcast receivers had an issue consuming the channel");
@@ -119,20 +117,19 @@ impl ConnManager {
     }
 }
 
-pub async fn key_grabber(node_ip: String) -> Result<(Keypair, Pubkey), Box<dyn std::error::Error>> {
-    use detee_sgx::{prelude::*, RaTlsConfigBuilder};
+pub async fn key_grabber(
+    state: Arc<State>,
+    node_ip: String,
+    ratls_config: RaTlsConfig,
+) -> Result<Keys, Box<dyn std::error::Error>> {
+    use detee_sgx::RaTlsConfigBuilder;
     use hyper::Uri;
     use hyper_util::{client::legacy::connect::HttpConnector, rt::TokioExecutor};
     use tokio_rustls::rustls::ClientConfig;
 
     println!("Getting key from {node_ip}...");
 
-    let mrsigner_hex = "83E8A0C3ED045D9747ADE06C3BFC70FCA661A4A65FF79A800223621162A88B76";
-    let mrsigner = crate::sgx::mrsigner_from_hex(mrsigner_hex).expect("mrsigner decoding failed");
-    let config = RaTlsConfig::new()
-        .allow_instance_measurement(InstanceMeasurement::new().with_mrsigners(vec![mrsigner]));
-
-    let tls = ClientConfig::from_ratls_config(config)
+    let tls = ClientConfig::from_ratls_config(ratls_config)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("{}", e)))?;
 
     let mut http = HttpConnector::new();
@@ -160,14 +157,10 @@ pub async fn key_grabber(node_ip: String) -> Result<(Keypair, Pubkey), Box<dyn s
     let uri = Uri::from_static("https://example.com");
     let mut client = UpdateClient::with_origin(client, uri);
 
-    let response = client.get_keys(tonic::Request::new(Empty {})).await?;
-    let response = &response.into_inner();
-    let keypair = response.keypair.clone();
-    let keypair = match Keypair::from_bytes(&keypair) {
-        Ok(k) => k,
-        Err(_) => return Err("Could not parse keypair.".into()),
-    };
-    let token_address = Pubkey::from_str(&response.token_address)
-        .map_err(|_| "Could not parse wallet address.".to_string())?;
-    Ok((keypair, token_address))
+    let response = client.get_keys(tonic::Request::new(Empty {})).await.map_err(|e| {
+        println!("Error getting keys from {node_ip}: {e}");
+        state.increase_net_attacks();
+        e
+    })?;
+    Ok(response.into_inner())
 }

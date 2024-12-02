@@ -5,9 +5,11 @@ mod persistence;
 mod sgx;
 mod solana;
 
-use crate::{datastore::LOCALHOST, grpc::challenge::NodeUpdate, solana::Client as SolClient};
-use datastore::Store;
-use solana_sdk::signer::Signer;
+use crate::{
+    datastore::LOCALHOST, grpc::challenge::NodeUpdate, persistence::KeysFile, solana::SolClient,
+};
+use datastore::State;
+use detee_sgx::{InstanceMeasurement, RaTlsConfig};
 use std::{
     fs::File,
     io::{BufRead, BufReader},
@@ -19,52 +21,61 @@ use tokio::{
     time::{sleep, Duration},
 };
 
-const INIT_NODES: &str = "/host/detee_challenge_nodes";
-const DISK_PERSISTENCE: &str = "/host/main/TRY_TO_HACK_THIS";
-const MAINTAINED_CONNECTIONS: usize = 3;
+const INIT_NODES_FILE: &str = "/host/detee_challenge_nodes";
+const KEYS_FILE: &str = "/host/TRY_TO_HACK_THIS";
+const MAX_CONNECTIONS: usize = 3;
 
-pub async fn localhost_cron(ds: Arc<Store>, tx: Sender<NodeUpdate>) {
+pub async fn localhost_cron(state: Arc<State>, tx: Sender<NodeUpdate>) {
     loop {
         sleep(Duration::from_secs(60)).await;
-        let _ = tx.send((LOCALHOST.to_string(), ds.get_localhost()).into());
-        ds.remove_inactive_nodes();
+        let _ = tx.send((LOCALHOST.to_string(), state.get_localhost()).into());
+        state.remove_inactive_nodes();
     }
 }
 
-async fn get_sol_client() -> SolClient {
-    match crate::persistence::Data::read(DISK_PERSISTENCE).await {
-        Ok(data) => {
-            let (keypair, token) = data.parse();
-            println!("Found the following wallet saved to disk: {}", keypair.pubkey());
-            println!("Loading token mint address {}", token);
-            return SolClient::from(keypair, token);
+async fn get_sol_client(state: Arc<State>, ratls_config: RaTlsConfig) -> SolClient {
+    match KeysFile::read(KEYS_FILE, &state).await {
+        Ok(keys_file) => {
+            let sol_client = SolClient::try_from(keys_file).unwrap();
+            println!(
+                "Found the following wallet saved to disk: {}",
+                sol_client.get_wallet_pubkey()
+            );
+            println!("Loading token mint address {}", sol_client.get_token_address());
+            return sol_client;
         }
-        Err(e) => println!("Did not find old pubkeys saved to disk: {e}"),
+        Err(e) => println!("Can't initialize using sealed keys: {e}"),
     };
 
-    let input = match File::open(INIT_NODES) {
-        Ok(i) => i,
+    let init_nodes = match File::open(INIT_NODES_FILE) {
+        Ok(init_nodes) => init_nodes,
         Err(_) => {
-            println!("Could not find remote nodes in the file {INIT_NODES}");
+            println!("Can't initialize using init nodes from {INIT_NODES_FILE}");
             println!("Starting a new network with a new key...");
             return SolClient::new().await;
         }
     };
-    let buffered = BufReader::new(input);
-    for line in buffered.lines() {
-        match grpc::client::key_grabber(line.unwrap()).await {
-            Ok(bundle) => {
+
+    let init_nodes_reader = BufReader::new(init_nodes);
+    for init_node_ip in init_nodes_reader.lines().map(|l| l.unwrap()) {
+        match grpc::client::key_grabber(state.clone(), init_node_ip, ratls_config.clone()).await {
+            Ok(keys) => {
+                let sol_client = SolClient::try_from(keys.clone())
+                    .map_err(|e| {
+                        println!("Received malformed keys from the network: {e}");
+                        state.increase_net_attacks();
+                    })
+                    .unwrap();
                 println!(
                     "Got keypair from the network. Joining the network using wallet {}",
-                    bundle.0.pubkey()
+                    sol_client.get_wallet_pubkey()
                 );
-                println!("The address of the Token is {}", bundle.1);
-                println!("Saving this data to disk in the file {DISK_PERSISTENCE}");
-                let disk_data = crate::persistence::Data::init_from(&bundle.0, &bundle.1).await;
-                if let Err(e) = disk_data.write(DISK_PERSISTENCE).await {
-                    println!("Could not save data to disk due to: {e}");
+                println!("The address of the Token is {}", sol_client.get_token_address());
+                println!("Saving this data to disk in the file {KEYS_FILE}");
+                if let Err(e) = sol_client.get_keys_file().write(KEYS_FILE).await {
+                    println!("Could not save data to disk: {e}");
                 }
-                return SolClient::from(bundle.0, bundle.1);
+                return sol_client;
             }
             Err(e) => {
                 println!("Could not get keypair: {e:?}");
@@ -77,29 +88,42 @@ async fn get_sol_client() -> SolClient {
 #[tokio::main]
 async fn main() {
     env_logger::init_from_env(env_logger::Env::default().default_filter_or("trace"));
+    let ratls_config = RaTlsConfig::new()
+        .allow_instance_measurement(InstanceMeasurement::new().with_current_mrenclave().unwrap());
 
-    let sol_client = get_sol_client().await;
-    let ds = Arc::new(Store::init(sol_client));
+    let state = Arc::new(State::new());
+    let sol_client = Arc::new(get_sol_client(state.clone(), ratls_config.clone()).await);
 
     let (tx, _) = broadcast::channel(500);
 
     let mut tasks = JoinSet::new();
 
-    tasks.spawn(localhost_cron(ds.clone(), tx.clone()));
-    tasks.spawn(http_server::init(ds.clone()));
-    tasks.spawn(grpc::server::MyServer::init(ds.clone(), tx.clone()).start());
+    tasks.spawn(localhost_cron(state.clone(), tx.clone()));
+    tasks.spawn(http_server::init(state.clone(), sol_client.clone()));
+    tasks.spawn(
+        grpc::server::MyServer::init(
+            state.clone(),
+            sol_client.get_keys(),
+            ratls_config.clone(),
+            tx.clone(),
+        )
+        .start(),
+    );
 
-    if let Ok(input) = std::fs::read_to_string(INIT_NODES) {
+    if let Ok(input) = std::fs::read_to_string(INIT_NODES_FILE) {
         for line in input.lines() {
             tasks.spawn(
-                grpc::client::ConnManager::init(ds.clone(), tx.clone())
+                grpc::client::ConnManager::init(state.clone(), ratls_config.clone(), tx.clone())
                     .start_with_node(line.to_string()),
             );
         }
     }
 
-    for _ in 0..MAINTAINED_CONNECTIONS {
-        tasks.spawn(grpc::client::ConnManager::init(ds.clone(), tx.clone()).start());
+    for _ in 0..MAX_CONNECTIONS {
+        tasks.spawn(
+            grpc::client::ConnManager::init(state.clone(), ratls_config.clone(), tx.clone())
+                .start(),
+        );
     }
 
     while let Some(Ok(_)) = tasks.join_next().await {}

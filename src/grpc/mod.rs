@@ -16,10 +16,10 @@ impl From<(String, NodeInfo)> for NodeUpdate {
             mint_requests: info.mint_requests,
             mints: info.mints,
             mratls_conns: info.mratls_conns,
-            quote_attacks: info.quote_attacks,
+            quote_attacks: info.net_attacks,
             public: info.public,
             restarts: info.restarts,
-            disk_attacks: info.disk_attacks
+            disk_attacks: info.disk_attacks,
         }
     }
 }
@@ -47,10 +47,10 @@ impl From<NodeUpdate> for (String, NodeInfo) {
             mint_requests: val.mint_requests,
             mints: val.mints,
             mratls_conns: val.mratls_conns,
-            quote_attacks: val.quote_attacks,
+            net_attacks: val.quote_attacks,
             public: val.public,
             restarts: val.restarts,
-            disk_attacks: val.disk_attacks
+            disk_attacks: val.disk_attacks,
         };
         (ip, self_info)
     }

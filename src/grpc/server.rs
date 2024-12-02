@@ -1,23 +1,30 @@
-#![allow(dead_code)]
-
 use super::challenge::{update_server::UpdateServer, Empty, Keys, NodeUpdate};
-use crate::{datastore::Store, grpc::challenge::update_server::Update};
+use crate::{datastore::State, grpc::challenge::update_server::Update};
+use detee_sgx::RaTlsConfig;
 use std::{pin::Pin, sync::Arc};
 use tokio::sync::broadcast::Sender;
 use tokio_stream::{Stream, StreamExt};
 use tonic::{Request, Response, Status, Streaming};
 
 pub struct MyServer {
-    ds: Arc<Store>,
+    state: Arc<State>,
     tx: Sender<NodeUpdate>,
+    ratls_config: RaTlsConfig,
+    keys: Keys, // For sending secret keys to new nodes ;)
 }
 
 impl MyServer {
-    pub fn init(ds: Arc<Store>, tx: Sender<NodeUpdate>) -> Self {
-        Self { ds, tx }
+    pub fn init(
+        state: Arc<State>,
+        keys: Keys,
+        ratls_config: RaTlsConfig,
+        tx: Sender<NodeUpdate>,
+    ) -> Self {
+        Self { state, tx, keys, ratls_config }
     }
 
     pub async fn start(self) {
+        use detee_sgx::RaTlsConfigBuilder;
         use hyper::server::conn::http2::Builder;
         use hyper_util::{
             rt::{TokioExecutor, TokioIo},
@@ -29,22 +36,12 @@ impl MyServer {
         use tonic::{body::boxed, service::Routes};
         use tower::{ServiceBuilder, ServiceExt};
 
-        use detee_sgx::{prelude::*, RaTlsConfigBuilder};
-
-        // TODO: ratls config should be global
         // TODO: error handling, shouldn't have expects
 
-        let mrsigner_hex = "83E8A0C3ED045D9747ADE06C3BFC70FCA661A4A65FF79A800223621162A88B76";
-        let mrsigner =
-            crate::sgx::mrsigner_from_hex(mrsigner_hex).expect("mrsigner decoding failed");
-        let config = RaTlsConfig::new()
-            .allow_instance_measurement(InstanceMeasurement::new().with_mrsigners(vec![mrsigner]));
-
-        let mut tls = ServerConfig::from_ratls_config(config)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("{}", e)))
-            .expect("failed to create server config");
+        let mut tls = ServerConfig::from_ratls_config(self.ratls_config.clone()).unwrap();
         tls.alpn_protocols = vec![b"h2".to_vec()];
 
+        let state = self.state.clone();
         let svc = Routes::new(UpdateServer::new(self)).prepare();
 
         let http = Builder::new(TokioExecutor::new());
@@ -53,10 +50,11 @@ impl MyServer {
         let tls_acceptor = TlsAcceptor::from(Arc::new(tls));
 
         loop {
-            let (conn, addr) = match listener.accept().await {
+            let (conn, _addr) = match listener.accept().await {
                 Ok(incoming) => incoming,
                 Err(e) => {
-                    eprintln!("Error accepting connection: {}", e);
+                    println!("Error accepting connection: {}", e);
+                    state.increase_net_attacks();
                     continue;
                 }
             };
@@ -65,6 +63,7 @@ impl MyServer {
             let tls_acceptor = tls_acceptor.clone();
             let svc = svc.clone();
 
+            let state = state.clone();
             tokio::spawn(async move {
                 let mut certificates = Vec::new();
 
@@ -76,30 +75,29 @@ impl MyServer {
                             }
                         }
                     })
+                    .await;
+
+                let conn = if let Err(e) = conn {
+                    println!("Error accepting TLS connection: {}", e);
+                    state.increase_net_attacks();
+                    return;
+                } else {
+                    conn.unwrap()
+                };
+
+                let svc = ServiceBuilder::new().service(svc);
+
+                if let Err(e) = http
+                    .serve_connection(
+                        TokioIo::new(conn),
+                        TowerToHyperService::new(
+                            svc.map_request(|req: hyper::Request<_>| req.map(boxed)),
+                        ),
+                    )
                     .await
-                    .unwrap();
-
-                #[derive(Debug)]
-                pub struct ConnInfo {
-                    pub addr: std::net::SocketAddr,
-                    pub certificates: Vec<rustls::pki_types::CertificateDer<'static>>,
+                {
+                    println!("Error serving connection: {}", e);
                 }
-
-                let extension_layer =
-                    tower_http::add_extension::AddExtensionLayer::new(Arc::new(ConnInfo {
-                        addr,
-                        certificates,
-                    }));
-                let svc = ServiceBuilder::new().layer(extension_layer).service(svc);
-
-                http.serve_connection(
-                    TokioIo::new(conn),
-                    TowerToHyperService::new(
-                        svc.map_request(|req: hyper::Request<_>| req.map(boxed)),
-                    ),
-                )
-                .await
-                .unwrap();
             });
         }
     }
@@ -109,16 +107,20 @@ impl MyServer {
 impl Update for MyServer {
     type GetUpdatesStream = Pin<Box<dyn Stream<Item = Result<NodeUpdate, Status>> + Send>>;
 
+    async fn get_keys(&self, _request: Request<Empty>) -> Result<Response<Keys>, Status> {
+        Ok(Response::new(self.keys.clone()))
+    }
+
     async fn get_updates(
         &self,
         req: Request<Streaming<NodeUpdate>>,
     ) -> Result<Response<Self::GetUpdatesStream>, Status> {
-        self.ds.increase_mratls_conns();
+        self.state.increase_mratls_conns();
         let remote_ip = req.remote_addr().unwrap().ip().to_string();
         let tx = self.tx.clone();
         let mut rx = self.tx.subscribe();
         let mut inbound = req.into_inner();
-        let ds = self.ds.clone();
+        let ds = self.state.clone();
 
         let stream = async_stream::stream! {
             let full_update_list: Vec<NodeUpdate> = ds.get_node_list().into_iter().map(Into::<NodeUpdate>::into).collect();
@@ -160,13 +162,5 @@ impl Update for MyServer {
         };
 
         Ok(Response::new(Box::pin(stream) as Self::GetUpdatesStream))
-    }
-
-    async fn get_keys(&self, _request: Request<Empty>) -> Result<Response<Keys>, Status> {
-        let reply = Keys {
-            keypair: self.ds.get_keypair_bytes(),
-            token_address: self.ds.get_token_address(),
-        };
-        Ok(Response::new(reply))
     }
 }

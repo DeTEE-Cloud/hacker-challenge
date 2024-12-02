@@ -1,5 +1,4 @@
-#![allow(dead_code)]
-use crate::{datastore, datastore::Store};
+use crate::{datastore, datastore::State, solana::SolClient};
 use actix_web::{get, post, web, App, HttpResponse, HttpServer, Responder};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -8,11 +7,11 @@ use std::sync::Arc;
 const HOMEPAGE: &str = include_str!("HOMEPAGE.md");
 
 #[get("/")]
-async fn homepage(ds: web::Data<Arc<Store>>) -> impl Responder {
+async fn homepage(sol_client: web::Data<Arc<SolClient>>) -> impl Responder {
     let text = HOMEPAGE
         .to_string()
-        .replace("TOKEN_ADDRESS", &ds.get_token_address())
-        .replace("MINT_AUTHORITY", &ds.get_pubkey_base58());
+        .replace("TOKEN_ADDRESS", &sol_client.get_token_address())
+        .replace("MINT_AUTHORITY", &sol_client.get_wallet_pubkey());
     HttpResponse::Ok().body(text)
 }
 
@@ -40,7 +39,7 @@ impl From<(String, datastore::NodeInfo)> for NodesResp {
             last_keepalive,
             mints: node_info.mints,
             total_ratls_conns: node_info.mratls_conns,
-            ratls_attacks: node_info.quote_attacks,
+            ratls_attacks: node_info.net_attacks,
             public: node_info.public,
             mint_requests: node_info.mint_requests,
         }
@@ -48,7 +47,7 @@ impl From<(String, datastore::NodeInfo)> for NodesResp {
 }
 
 #[get("/nodes")]
-async fn get_nodes(ds: web::Data<Arc<Store>>) -> HttpResponse {
+async fn get_nodes(ds: web::Data<Arc<State>>) -> HttpResponse {
     HttpResponse::Ok().json(
         ds.get_node_list().into_iter().map(Into::<NodesResp>::into).collect::<Vec<NodesResp>>(),
     )
@@ -60,22 +59,30 @@ struct MintReq {
 }
 
 #[post("/mint")]
-async fn mint(ds: web::Data<Arc<Store>>, req: web::Json<MintReq>) -> impl Responder {
-    ds.increase_mint_requests();
+async fn mint(
+    state: web::Data<Arc<State>>,
+    sol_client: web::Data<Arc<SolClient>>,
+    req: web::Json<MintReq>,
+) -> impl Responder {
+    let recipient = req.into_inner().wallet;
+    state.increase_mint_requests();
     let result =
-        web::block(move || ds.mint(&req.into_inner().wallet).map_err(|e| e.to_string()))
-            .await
-            .unwrap(); // TODO: check if this can get a BlockingError
+        web::block(move || sol_client.mint(&recipient).map_err(|e| e.to_string())).await.unwrap(); // TODO: check if this can get a BlockingError
+
     match result {
-        Ok(s) => HttpResponse::Ok().body(format!(r#"{{" signature": "{s} "}}"#)),
+        Ok(s) => {
+            state.increase_mints();
+            HttpResponse::Ok().body(format!(r#"{{" signature": "{s} "}}"#))
+        }
         Err(e) => HttpResponse::InternalServerError().body(format!(r#"{{ "error": "{e}" }}"#)),
     }
 }
 
-pub async fn init(ds: Arc<Store>) {
+pub async fn init(state: Arc<State>, sol_client: Arc<SolClient>) {
     HttpServer::new(move || {
         App::new()
-            .app_data(web::Data::new(ds.clone()))
+            .app_data(web::Data::new(state.clone()))
+            .app_data(web::Data::new(sol_client.clone()))
             .service(homepage)
             .service(get_nodes)
             .service(mint)

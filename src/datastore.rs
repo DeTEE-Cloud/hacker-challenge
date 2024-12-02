@@ -1,8 +1,6 @@
-#![allow(dead_code)]
-use crate::solana::Client as SolClient;
+use crate::persistence::Logfile;
 use dashmap::{DashMap, DashSet};
 use std::time::{Duration, SystemTime};
-use crate::persistence::Logfile;
 
 type IP = String;
 pub const LOCALHOST: &str = "localhost";
@@ -14,7 +12,7 @@ pub struct NodeInfo {
     pub mint_requests: u64,
     pub mints: u64,
     pub mratls_conns: u64,
-    pub quote_attacks: u64,
+    pub net_attacks: u64,
     pub public: bool,
     pub restarts: u64,
     pub disk_attacks: u64,
@@ -28,7 +26,8 @@ impl NodeInfo {
             }
         }
         if self.mint_requests > other_node.mint_requests
-            || self.quote_attacks > other_node.quote_attacks
+            || self.net_attacks > other_node.net_attacks
+            || self.disk_attacks > other_node.disk_attacks
             || self.mratls_conns > other_node.mratls_conns
             || self.mints > other_node.mints
             || (self.public && !other_node.public)
@@ -45,19 +44,17 @@ impl NodeInfo {
     }
 }
 
-/// Keypair must already be known when creating a Store
-/// This means the first node of the network creates the key
-/// Second node will grab the key from the first node
-pub struct Store {
-    sol_client: SolClient,
+/// Multithreaded state, designed to be
+/// shared everywhere in the code
+pub struct State {
     nodes: DashMap<IP, NodeInfo>,
     conns: DashSet<IP>,
 }
 
-impl Store {
-    pub fn init(sol_client: SolClient) -> Self {
-        let store = Self { sol_client, nodes: DashMap::new(), conns: DashSet::new() };
-        store.nodes.insert(
+impl State {
+    pub fn new() -> Self {
+        let state = Self { nodes: DashMap::new(), conns: DashSet::new() };
+        state.nodes.insert(
             LOCALHOST.to_string(),
             NodeInfo {
                 started_at: SystemTime::now(),
@@ -65,25 +62,13 @@ impl Store {
                 mint_requests: 0,
                 mints: 0,
                 mratls_conns: 0,
-                quote_attacks: 0,
+                net_attacks: 0,
                 public: false,
                 restarts: 0,
                 disk_attacks: 0,
             },
         );
-        store
-    }
-
-    pub fn get_token_address(&self) -> String {
-        self.sol_client.token_address()
-    }
-
-    pub fn get_pubkey_base58(&self) -> String {
-        self.sol_client.wallet_address()
-    }
-
-    pub fn get_keypair_bytes(&self) -> Vec<u8> {
-        self.sol_client.get_keypair_bytes()
+        state
     }
 
     pub fn add_conn(&self, ip: &str) {
@@ -122,12 +107,11 @@ impl Store {
         }
     }
 
-    pub fn mint(&self, recipient: &str) -> Result<String, Box<dyn std::error::Error>> {
-        use std::str::FromStr;
-        let recipient = solana_sdk::pubkey::Pubkey::from_str(recipient)?;
-        let sig = self.sol_client.mint(&recipient)?;
-        self.increase_mints();
-        Ok(sig)
+    pub fn increase_net_attacks(&self) {
+        if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
+            localhost_info.net_attacks += 1;
+            localhost_info.log(localhost_info.key());
+        }
     }
 
     pub fn get_localhost(&self) -> NodeInfo {
