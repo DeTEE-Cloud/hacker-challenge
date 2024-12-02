@@ -2,7 +2,6 @@ mod datastore;
 mod grpc;
 mod http_server;
 mod persistence;
-mod sgx;
 mod solana;
 
 use crate::{
