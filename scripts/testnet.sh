@@ -64,9 +64,9 @@ for p in {31311..31320}; do
                --name "hacker-challenge${p}" -p "${p}:31372" \
                -d hacker-challenge:latest
 done
-sleep 5 # Wait for the cluster to start
+sleep 15 # Wait for the cluster to start
 
 echo "Running the test mint"
 for p in {31311..31320}; do
-    curl -X POST "127.0.0.1:${p}/mint"  --json '{"wallet": "EZT16iP1SQVUFf1AJN6oiE5BZPnyBUqaKDkZ4oZRsvhR"}'
+    curl -X POST "127.0.0.1:${p}/mint" --json '{"wallet": "EZT16iP1SQVUFf1AJN6oiE5BZPnyBUqaKDkZ4oZRsvhR"}' >2 /dev/null
 done

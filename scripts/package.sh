@@ -31,7 +31,7 @@ if [ "$prerequisites" == "--prep" ]; then
     ssh-keyscan -H gitea.detee.cloud > ~/.ssh/known_hosts
 
     echo "Building the occlum fork"
-    git clone git@gitea.detee.cloud:SGX/occlum.git
+    [ -d occlum ] || git clone git@gitea.detee.cloud:SGX/occlum.git
     (cd occlum && make submodule)
     (cd occlum/tools/toolchains/utils_lib && ./build.sh)
 fi
