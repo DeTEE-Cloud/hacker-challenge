@@ -20,7 +20,7 @@ use tokio::{
 };
 
 const INIT_NODES: &str = "/host/detee_challenge_nodes";
-const DISK_PERSISTENCE: &str = "TRY_TO_HACK_THIS";
+const DISK_PERSISTENCE: &str = "/host/main/TRY_TO_HACK_THIS";
 const MAINTAINED_CONNECTIONS: usize = 3;
 
 pub async fn localhost_cron(ds: Arc<Store>, tx: Sender<NodeUpdate>) {

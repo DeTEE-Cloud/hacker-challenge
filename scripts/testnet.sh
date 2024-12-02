@@ -31,27 +31,7 @@ function build_mint_sol_tool() {
     cd ..
 }
 
-function build_challenge_image() {
-    echo "Building the hacker-challenge docker image"
-
-    if ! command -v docker 2>&1 >/dev/null
-    then
-        echo "docker not found, please install docker"
-        exit 1
-    fi
-
-    if [ ! -e challenge_instance/challenge.tar.gz ]; then
-      echo "Please build the challenge first, see README.md"
-      exit 1
-    fi
-
-    cd docker
-    cp ../challenge_instance/challenge.tar.gz challenge.tar.gz
-    docker build -f challenge.Dockerfile -t hacker-challenge:latest .
-    cd ..
-}
-
-build_challenge_image
+source "${script_dir}/build-container.sh"
 build_mint_sol_tool
 
 # Cleanup old containers and run the network root
@@ -80,6 +60,7 @@ for p in {31311..31320}; do
     docker run --device /dev/sgx/enclave \
                --device /dev/sgx/provision \
                --env INIT_NODES="172.17.0.2 172.17.0.3 172.17.0.4" \
+               -v "/tmp/hacker-challenge${p}:/challenge/main" \
                --name "hacker-challenge${p}" -p "${p}:31372" \
                -d hacker-challenge:latest
 done

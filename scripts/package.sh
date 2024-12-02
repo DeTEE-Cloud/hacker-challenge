@@ -12,10 +12,11 @@ if [ "$prerequisites" == "--prep" ]; then
     rustup install stable-x86_64-unknown-linux-gnu
     rustup default stable
     rustup target add x86_64-unknown-linux-musl
+    echo "net.git-fetch-with-cli = true" >> /root/.cargo/config.toml
+
     mkdir -p /root/.ssh
 
     echo
-    #echo "docker cp ~/.ssh/config packager:/root/.ssh/config"
     echo "docker cp deploy_ed25519 packager:/root/.ssh/id_ed25519"
     echo
     echo "Run above commands in another terminal"

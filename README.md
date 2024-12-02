@@ -30,6 +30,12 @@ curl localhost:your-port
 
 The node homepage source is also [here](./src/HOMEPAGE.md).
 
+## Production build
+
+```bash
+./scripts/build-container.sh
+```
+
 ## Contributing to the challenge
 
 Don't forget to run `cargo clippy` and `cargo fmt` before submitting a PR.
