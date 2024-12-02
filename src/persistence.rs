@@ -50,15 +50,16 @@ impl KeysFile {
     }
 }
 
-const LOG_PATH: &str = "/host/logs";
+const LOG_PATH: &str = "/host/main/logs";
 
 pub struct Logfile {}
 
 impl Logfile {
     pub fn append(msg: &str) -> Result<(), Box<dyn std::error::Error>> {
         use std::io::Write;
-        let mut file = std::fs::OpenOptions::new().append(true).open(LOG_PATH)?;
+        let mut file = std::fs::OpenOptions::new().create(true).append(true).open(LOG_PATH)?;
         file.write_all(msg.as_bytes())?;
+        file.write_all(b"\n")?;
         Ok(())
     }
 }

@@ -22,7 +22,7 @@ use tokio::{
 };
 
 const INIT_NODES_FILE: &str = "/host/detee_challenge_nodes";
-const KEYS_FILE: &str = "/host/TRY_TO_HACK_THIS";
+const KEYS_FILE: &str = "/host/main/TRY_TO_HACK_THIS";
 const MAX_CONNECTIONS: usize = 3;
 
 pub async fn localhost_cron(state: Arc<State>, tx: Sender<NodeUpdate>) {
