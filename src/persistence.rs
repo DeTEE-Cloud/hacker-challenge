@@ -1,8 +1,25 @@
-use crate::{datastore::State, grpc::challenge::Keys};
+use crate::datastore::NodeInfo;
+use crate::grpc::challenge::Keys;
+use detee_sgx::SgxError;
 use serde::{Deserialize, Serialize};
-use serde_with::base64::Base64;
+use serde_with::{base64::Base64, serde_as};
+use std::io::Write;
 
-#[serde_with::serde_as]
+pub struct Logfile {}
+
+impl Logfile {
+    pub fn append(path: &str, msg: &str) -> Result<(), Box<dyn std::error::Error>> {
+        let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+        file.write_all(msg.as_bytes())?;
+        file.write_all(b"\n")?;
+        Ok(())
+    }
+}
+
+impl SealedFile for KeysFile {}
+impl SealedFile for NodeInfo {}
+
+#[serde_as]
 #[derive(Serialize, Deserialize)]
 pub struct KeysFile {
     random: String,
@@ -27,39 +44,49 @@ impl Into<Keys> for KeysFile {
     }
 }
 
-impl KeysFile {
-    pub async fn write(self, path: &str) -> Result<(), Box<dyn std::error::Error>> {
+pub trait SealedFile: Serialize + for<'de> Deserialize<'de> {
+    fn write(&self, path: &str) -> Result<(), SealError> {
         let serialized = serde_json::to_string(&self)?;
         let sealed = detee_sgx::SealingConfig::new()?.seal_data(serialized.into_bytes())?;
-        tokio::fs::write(path, sealed).await.map_err(Into::into)
+        std::fs::write(path, sealed).map_err(Into::into)
     }
 
-    pub async fn read(path: &str, state: &State) -> Result<Self, Box<dyn std::error::Error>> {
-        let sealed = tokio::fs::read(path).await?;
-        let serialized = detee_sgx::SealingConfig::new()?.un_seal_data(sealed).map_err(|e| {
-            match e {
-                detee_sgx::SgxError::UnSealingError(ref ue) => {
-                    state.increase_disk_attacks();
-                    println!("The disk data is corrupted: {ue}");
-                }
-                _ => println!("Failed to unseal data: {e}"),
-            };
-            e
-        })?;
-        Ok(serde_json::from_str(&String::from_utf8(serialized)?)?)
+    fn read(path: &str) -> Result<Self, SealError> {
+        let sealed = std::fs::read(path)?;
+        let serialized = detee_sgx::SealingConfig::new()?.un_seal_data(sealed)?;
+        serde_json::from_slice(&serialized).map_err(Into::into)
     }
 }
 
-const LOG_PATH: &str = "/host/main/logs";
+#[derive(Debug)]
+pub enum SealError {
+    Error(String),
+    Attack(String),
+}
 
-pub struct Logfile {}
+impl std::fmt::Display for SealError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            SealError::Error(e) => write!(f, "Error: {}", e),
+            SealError::Attack(e) => write!(f, "SealError: {}", e),
+        }
+    }
+}
 
-impl Logfile {
-    pub fn append(msg: &str) -> Result<(), Box<dyn std::error::Error>> {
-        use std::io::Write;
-        let mut file = std::fs::OpenOptions::new().create(true).append(true).open(LOG_PATH)?;
-        file.write_all(msg.as_bytes())?;
-        file.write_all(b"\n")?;
-        Ok(())
+impl From<SgxError> for SealError {
+    fn from(e: SgxError) -> Self {
+        SealError::Attack(e.to_string())
+    }
+}
+
+impl From<serde_json::Error> for SealError {
+    fn from(e: serde_json::Error) -> Self {
+        SealError::Error(e.to_string())
+    }
+}
+
+impl From<std::io::Error> for SealError {
+    fn from(e: std::io::Error) -> Self {
+        SealError::Error(e.to_string())
     }
 }

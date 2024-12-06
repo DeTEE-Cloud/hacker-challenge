@@ -112,6 +112,7 @@ impl MyServer {
 #[derive(Debug)]
 struct ConnInfo {
     addr: std::net::SocketAddr,
+    #[allow(dead_code)]
     certificates: Vec<CertificateDer<'static>>,
 }
 

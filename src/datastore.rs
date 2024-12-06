@@ -1,13 +1,20 @@
-use crate::persistence::Logfile;
+use crate::persistence::{Logfile, SealError, SealedFile};
 use dashmap::{DashMap, DashSet};
+use serde::{Deserialize, Serialize};
+use serde_with::{serde_as, TimestampSeconds};
 use std::time::{Duration, SystemTime};
 
 type IP = String;
 pub const LOCALHOST: &str = "localhost";
+const LOG_PATH: &str = "/host/main/logs";
+const LOCAL_INFO_FILE: &str = "/host/main/node_info";
 
-#[derive(Clone, PartialEq, Debug)]
+#[serde_as]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Ord, PartialOrd)]
 pub struct NodeInfo {
+    #[serde_as(as = "TimestampSeconds")]
     pub started_at: SystemTime,
+    #[serde_as(as = "TimestampSeconds")]
     pub keepalive: SystemTime,
     pub mint_requests: u64,
     pub mints: u64,
@@ -19,27 +26,59 @@ pub struct NodeInfo {
 }
 
 impl NodeInfo {
-    pub fn newer_than(&self, other_node: &Self) -> bool {
-        if let Ok(duration) = self.keepalive.duration_since(other_node.keepalive) {
-            if duration > Duration::from_secs(30) {
-                return true;
-            }
-        }
-        if self.mint_requests > other_node.mint_requests
-            || self.net_attacks > other_node.net_attacks
-            || self.disk_attacks > other_node.disk_attacks
-            || self.mratls_conns > other_node.mratls_conns
-            || self.mints > other_node.mints
-            || (self.public && !other_node.public)
-        {
-            return true;
-        }
-        false
+    pub fn is_newer_than(&self, older_self: &Self) -> bool {
+        self > older_self
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap() // can fail only if time goes backwards :D
     }
 
     pub fn log(&self, ip: &IP) {
-        if let Err(e) = Logfile::append(&format!("{}: {:?}", ip, self)) {
-            println!("Could not log: {:?}", e);
+        let json = format!("{{\"ip\":\"{}\",", ip) + &self.to_json()[1..];
+        if let Err(e) = Logfile::append(LOG_PATH, &format!("{}: {}", ip, &json)) {
+            println!("Could not log node info: {:?}", e);
+        }
+    }
+
+    pub fn load() -> Self {
+        match Self::read(LOCAL_INFO_FILE) {
+            Ok(mut info) => {
+                info.mratls_conns = 0;
+                info.restarts += 1;
+                info
+            }
+            Err(SealError::Attack(e)) => {
+                println!("The local node file is corrupted: {}", e);
+                NodeInfo {
+                    started_at: SystemTime::now(),
+                    keepalive: SystemTime::now(),
+                    mint_requests: 0,
+                    mints: 0,
+                    mratls_conns: 0,
+                    net_attacks: 0,
+                    public: false,
+                    restarts: 0,
+                    disk_attacks: 1, // add very first disk attack
+                }
+            }
+            Err(_) => NodeInfo {
+                started_at: SystemTime::now(),
+                keepalive: SystemTime::now(),
+                mint_requests: 0,
+                mints: 0,
+                mratls_conns: 0,
+                net_attacks: 0,
+                public: false,
+                restarts: 0,
+                disk_attacks: 0,
+            },
+        }
+    }
+
+    pub fn save(&self) {
+        if let Err(e) = self.write(LOCAL_INFO_FILE) {
+            println!("Could not save node info: {}", e);
         }
     }
 }
@@ -52,22 +91,10 @@ pub struct State {
 }
 
 impl State {
-    pub fn new() -> Self {
+    pub fn new_with_localhost() -> Self {
+        let localhost_info = NodeInfo::load();
         let state = Self { nodes: DashMap::new(), conns: DashSet::new() };
-        state.nodes.insert(
-            LOCALHOST.to_string(),
-            NodeInfo {
-                started_at: SystemTime::now(),
-                keepalive: SystemTime::now(),
-                mint_requests: 0,
-                mints: 0,
-                mratls_conns: 0,
-                net_attacks: 0,
-                public: false,
-                restarts: 0,
-                disk_attacks: 0,
-            },
-        );
+        state.nodes.insert(LOCALHOST.to_string(), localhost_info);
         state
     }
 
@@ -83,6 +110,7 @@ impl State {
         if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
             localhost_info.mint_requests += 1;
             localhost_info.log(localhost_info.key());
+            localhost_info.save();
         }
     }
 
@@ -90,6 +118,7 @@ impl State {
         if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
             localhost_info.mints += 1;
             localhost_info.log(localhost_info.key());
+            localhost_info.save();
         }
     }
 
@@ -97,6 +126,7 @@ impl State {
         if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
             localhost_info.mratls_conns += 1;
             localhost_info.log(localhost_info.key());
+            localhost_info.save();
         }
     }
 
@@ -104,6 +134,7 @@ impl State {
         if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
             localhost_info.disk_attacks += 1;
             localhost_info.log(localhost_info.key());
+            localhost_info.save();
         }
     }
 
@@ -111,6 +142,7 @@ impl State {
         if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
             localhost_info.net_attacks += 1;
             localhost_info.log(localhost_info.key());
+            localhost_info.save();
         }
     }
 
@@ -123,12 +155,12 @@ impl State {
     /// This returns true if NodeInfo got modified.
     pub fn process_node_update(&self, (ip, mut node_info): (String, NodeInfo)) -> bool {
         if let Some(old_node) = self.nodes.get(&ip) {
-            if !node_info.newer_than(&old_node) {
+            if !node_info.is_newer_than(&old_node) {
                 return false;
             }
             node_info.public = node_info.public || old_node.public;
         }
-        println!("Inserting: {}, {:?}", ip, node_info);
+        println!("Inserting: {}, {}", ip, node_info.to_json());
         node_info.log(&ip);
         self.nodes.insert(ip, node_info);
         true

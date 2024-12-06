@@ -4,8 +4,10 @@ mod http_server;
 mod persistence;
 mod solana;
 
+use crate::persistence::SealError;
 use crate::{
-    datastore::LOCALHOST, grpc::challenge::NodeUpdate, persistence::KeysFile, solana::SolClient,
+    datastore::LOCALHOST, grpc::challenge::NodeUpdate, persistence::KeysFile,
+    persistence::SealedFile, solana::SolClient,
 };
 use datastore::State;
 use detee_sgx::{InstanceMeasurement, RaTlsConfig};
@@ -33,9 +35,14 @@ pub async fn localhost_cron(state: Arc<State>, tx: Sender<NodeUpdate>) {
 }
 
 async fn get_sol_client(state: Arc<State>, ratls_config: RaTlsConfig) -> SolClient {
-    match KeysFile::read(KEYS_FILE, &state).await {
+    match KeysFile::read(KEYS_FILE) {
         Ok(keys_file) => {
-            let sol_client = SolClient::try_from(keys_file).unwrap();
+            let sol_client = SolClient::try_from(keys_file)
+                .map_err(|e| {
+                    println!("Read malformed keys from the disk: {e}");
+                    state.increase_net_attacks();
+                })
+                .unwrap();
             println!(
                 "Found the following wallet saved to disk: {}",
                 sol_client.get_wallet_pubkey()
@@ -43,7 +50,13 @@ async fn get_sol_client(state: Arc<State>, ratls_config: RaTlsConfig) -> SolClie
             println!("Loading token mint address {}", sol_client.get_token_address());
             return sol_client;
         }
-        Err(e) => println!("Can't initialize using sealed keys: {e}"),
+        Err(SealError::Attack(e)) => {
+            println!("The local keys file is corrupted: {}", e);
+            state.increase_disk_attacks();
+        }
+        Err(e) => {
+            println!("Could not read keys file: {e}");
+        }
     };
 
     let init_nodes = match File::open(INIT_NODES_FILE) {
@@ -71,7 +84,7 @@ async fn get_sol_client(state: Arc<State>, ratls_config: RaTlsConfig) -> SolClie
                 );
                 println!("The address of the Token is {}", sol_client.get_token_address());
                 println!("Saving this data to disk in the file {KEYS_FILE}");
-                if let Err(e) = sol_client.get_keys_file().write(KEYS_FILE).await {
+                if let Err(e) = sol_client.get_keys_file().write(KEYS_FILE) {
                     println!("Could not save data to disk: {e}");
                 }
                 return sol_client;
@@ -90,7 +103,7 @@ async fn main() {
     let ratls_config = RaTlsConfig::new()
         .allow_instance_measurement(InstanceMeasurement::new().with_current_mrenclave().unwrap());
 
-    let state = Arc::new(State::new());
+    let state = Arc::new(State::new_with_localhost());
     let sol_client = Arc::new(get_sol_client(state.clone(), ratls_config.clone()).await);
 
     let (tx, _) = broadcast::channel(500);

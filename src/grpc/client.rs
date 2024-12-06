@@ -89,8 +89,7 @@ impl ConnManager {
         let rx_stream = BroadcastStream::new(rx).filter_map(|n| n.ok());
         let response = client.get_updates(rx_stream).await.map_err(|e| {
             println!("Error connecting to {node_ip}: {e}");
-            // TODO: fails few times during launch
-            //self.state.increase_net_attacks();
+            self.state.increase_net_attacks();
             e
         })?;
         let mut resp_stream = response.into_inner();

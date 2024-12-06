@@ -1546,7 +1546,7 @@ dependencies = [
  "tonic",
  "tonic-build",
  "tower 0.5.1",
- "tower-http",
+ "tower-http 0.5.2",
  "x509-parser 0.16.0",
 ]
 
@@ -2049,6 +2049,7 @@ dependencies = [
  "tonic",
  "tonic-build",
  "tower 0.5.1",
+ "tower-http 0.6.2",
 ]
 
 [[package]]
@@ -5702,6 +5703,37 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tower 0.4.13",
+ "tower-layer",
+ "tower-service",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "tower-http"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "403fa3b783d4b626a8ad51d766ab03cb6d2dbfc46b1c5d4448395e6628dc9697"
+dependencies = [
+ "async-compression",
+ "base64 0.22.1",
+ "bitflags 2.6.0",
+ "bytes",
+ "futures-core",
+ "futures-util",
+ "http 1.1.0",
+ "http-body 1.0.1",
+ "http-body-util",
+ "http-range-header",
+ "httpdate",
+ "iri-string",
+ "mime",
+ "mime_guess",
+ "percent-encoding",
+ "pin-project-lite",
+ "tokio",
+ "tokio-util",
+ "tower 0.5.1",
  "tower-layer",
  "tower-service",
  "tracing",
