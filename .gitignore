@@ -1,5 +1,11 @@
-**/target
-**/build
-#detee_challenge_nodes
+target
 .idea
 .tmp
+
+# build artifacts
+build
+occlum
+challenge.yaml
+challenge_instance
+docker/challenge.tar.gz
+scripts/mint_sol

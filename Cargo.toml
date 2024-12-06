@@ -24,19 +24,11 @@ tokio-stream = { version = "0.1", features = ["sync"] }
 tonic = "0.12"
 # sgx poc dependencies
 rustls = "0.23"
-x509-parser = "0.16"
-ring = "0.17" # hash256
-rcgen = "0.13"
-log = "0.4"
-hex = "0.4"
 tokio-rustls = "0.26"
 tower = { version = "0.5", features = ["full"] }
-tower-http = { version = "0.5", features = ["full"] }
 hyper = "1.4.1"
 hyper-util = "0.1.7"
 hyper-rustls = { version = "0.27", features = ["http2"] }
-base64 = "0.22"
-lazy_static = "1.5"
 detee-sgx = { git = "ssh://git@gitea.detee.cloud/SGX/detee-sgx", branch = "hacker-challenge", features = ["tonic", "occlum", "sealing"] }
 
 

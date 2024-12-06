@@ -2024,22 +2024,16 @@ version = "0.1.0"
 dependencies = [
  "actix-web",
  "async-stream",
- "base64 0.22.1",
  "chrono",
  "dashmap 6.1.0",
  "detee-sgx",
  "env_logger 0.11.5",
- "hex",
  "hyper 1.4.1",
  "hyper-rustls 0.27.3",
  "hyper-util",
- "lazy_static",
- "log",
  "prost",
  "prost-types",
  "rand 0.8.5",
- "rcgen",
- "ring 0.17.8",
  "rustls 0.23.14",
  "serde",
  "serde_json",
@@ -2055,8 +2049,6 @@ dependencies = [
  "tonic",
  "tonic-build",
  "tower 0.5.1",
- "tower-http",
- "x509-parser 0.16.0",
 ]
 
 [[package]]

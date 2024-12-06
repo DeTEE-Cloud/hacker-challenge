@@ -7,19 +7,19 @@ cd "${script_dir}/.." # Go to the root of the project
 function build_mint_sol_tool() {
     echo "Building the mint_sol tool for testing"
 
-    if ! command -v cargo 2>&1 >/dev/null
+    if ! command -v cargo 2>&1 /dev/null
     then
         echo "cargo not found, run 'curl https://sh.rustup.rs -sSf | sh'"
         exit 1
     fi
 
-    if ! command -v gcc 2>&1 >/dev/null
+    if ! command -v gcc 2>&1 /dev/null
     then
         echo "cc not found, run 'apt update && apt install build-essential'"
         exit 1
     fi
 
-    if ! command -v protoc 2>&1 >/dev/null
+    if ! command -v protoc 2>&1 /dev/null
     then
         echo "protoc not found, run 'apt update && apt install protobuf-compiler'"
         exit 1
@@ -44,7 +44,7 @@ docker run --device /dev/sgx/enclave \
            -d hacker-challenge:latest
 while true; do
     echo -n "." && sleep 1
-    docker logs hacker-challenge | grep "SOL" && echo && break
+    docker logs hacker-challenge | grep -q "SOL" && echo && break
 done
 
 echo "Sending SOL to the root and waiting for the mint"
@@ -52,7 +52,7 @@ address=$(docker logs hacker-challenge | grep 'SOL' | awk '{ print $NF }')
 "${script_dir}"/mint_sol "${address}"
 while true; do
     echo -n "." && sleep 1
-    docker logs hacker-challenge | grep "Mint created" && echo && break
+    docker logs hacker-challenge | grep -q "Mint created" && echo && break
 done
 
 echo "Creating the cluster"
@@ -71,5 +71,5 @@ for p in {31311..31320}; do
     curl -X POST "127.0.0.1:${p}/mint" \
          --json '{"wallet": "EZT16iP1SQVUFf1AJN6oiE5BZPnyBUqaKDkZ4oZRsvhR"}' \
          --connect-timeout 5 2> /dev/null
-    echo "" # Newline
+    echo ""
 done
