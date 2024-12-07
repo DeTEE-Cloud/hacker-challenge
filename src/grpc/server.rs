@@ -55,7 +55,6 @@ impl MyServer {
                 Ok(incoming) => incoming,
                 Err(e) => {
                     println!("Error accepting connection: {}", e);
-                    state.increase_net_attacks();
                     continue;
                 }
             };
@@ -79,8 +78,10 @@ impl MyServer {
                     .await;
 
                 let conn = if let Err(e) = conn {
-                    println!("Error accepting TLS connection: {}", e);
-                    state.increase_net_attacks();
+                    println!("Error accepting TLS connection: {e}");
+                    if e.to_string().contains("HandshakeFailure") {
+                        state.increase_net_attacks();
+                    }
                     return;
                 } else {
                     conn.unwrap()

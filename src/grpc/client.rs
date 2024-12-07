@@ -89,7 +89,9 @@ impl ConnManager {
         let rx_stream = BroadcastStream::new(rx).filter_map(|n| n.ok());
         let response = client.get_updates(rx_stream).await.map_err(|e| {
             println!("Error connecting to {node_ip}: {e}");
-            self.state.increase_net_attacks();
+            if e.to_string().contains("QuoteVerifyError") {
+                self.state.increase_net_attacks();
+            }
             e
         })?;
         let mut resp_stream = response.into_inner();
@@ -159,7 +161,9 @@ pub async fn key_grabber(
 
     let response = client.get_keys(tonic::Request::new(Empty {})).await.map_err(|e| {
         println!("Error getting keys from {node_ip}: {e}");
-        state.increase_net_attacks();
+        if e.to_string().contains("QuoteVerifyError") {
+            state.increase_net_attacks();
+        }
         e
     })?;
     Ok(response.into_inner())
