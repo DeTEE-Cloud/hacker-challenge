@@ -11,7 +11,6 @@ impl Logfile {
     pub fn append(path: &str, msg: &str) -> Result<(), Box<dyn std::error::Error>> {
         let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
         file.write_all(msg.as_bytes())?;
-        file.write_all(b"\n")?;
         Ok(())
     }
 }
