@@ -36,7 +36,7 @@ impl NodeInfo {
 
     pub fn log(&self, ip: &IP) {
         let json = format!("{{\"ip\":\"{}\",", ip) + &self.to_json()[1..];
-        if let Err(e) = Logfile::append(LOG_PATH, &format!("{}: {}\n", ip, &json)) {
+        if let Err(e) = Logfile::append(LOG_PATH, &format!("{}\n", &json)) {
             println!("Could not log node info: {:?}", e);
         }
     }
