@@ -4,11 +4,15 @@ use detee_sgx::SgxError;
 use serde::{Deserialize, Serialize};
 use serde_with::{base64::Base64, serde_as};
 use std::io::Write;
-
+use once_cell::sync::Lazy;
+use std::sync::Mutex;
 pub struct Logfile {}
+
+static LOG_MUTEX: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
 
 impl Logfile {
     pub fn append(path: &str, msg: &str) -> Result<(), Box<dyn std::error::Error>> {
+        let _lock = LOG_MUTEX.lock();
         let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
         file.write_all(msg.as_bytes())?;
         Ok(())
