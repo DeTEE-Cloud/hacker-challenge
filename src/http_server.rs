@@ -78,6 +78,15 @@ async fn mint(
     }
 }
 
+#[get("/metrics")]
+async fn metrics(ds: web::Data<Arc<State>>) -> HttpResponse {
+    let mut metrics = String::new();
+    for (ip, node) in ds.get_node_list() {
+        metrics.push_str(node.to_metrics(&ip).as_str());
+    }
+    HttpResponse::Ok().content_type("text/plain; version=0.0.4; charset=utf-8").body(metrics)
+}
+
 pub async fn init(state: Arc<State>, sol_client: Arc<SolClient>) {
     HttpServer::new(move || {
         App::new()
@@ -86,6 +95,7 @@ pub async fn init(state: Arc<State>, sol_client: Arc<SolClient>) {
             .service(homepage)
             .service(get_nodes)
             .service(mint)
+            .service(metrics)
     })
     .bind("0.0.0.0:31372")
     .unwrap()

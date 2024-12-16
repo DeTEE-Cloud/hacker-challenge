@@ -2,7 +2,7 @@ use crate::persistence::{Logfile, SealError, SealedFile};
 use dashmap::{DashMap, DashSet};
 use serde::{Deserialize, Serialize};
 use serde_with::{serde_as, TimestampSeconds};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 type IP = String;
 pub const LOCALHOST: &str = "localhost";
@@ -32,6 +32,23 @@ impl NodeInfo {
 
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).unwrap() // can fail only if time goes backwards :D
+    }
+
+    pub fn to_metrics(&self, ip: &str) -> String {
+        let started_at = self.started_at.duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO);
+        let keepalive = self.keepalive.duration_since(UNIX_EPOCH).unwrap_or(Duration::ZERO);
+        let labels = format!("{{ip=\"{}\", public=\"{}\"}}", ip, self.public);
+
+        let mut res = String::new();
+        res.push_str(&format!("started_at{} {}\n", labels, started_at.as_secs()));
+        res.push_str(&format!("keepalive{} {}\n", labels, keepalive.as_secs()));
+        res.push_str(&format!("mint_requests{} {}\n", labels, self.mint_requests));
+        res.push_str(&format!("mints{} {}\n", labels, self.mints));
+        res.push_str(&format!("mratls_conns{} {}\n", labels, self.mratls_conns));
+        res.push_str(&format!("net_attacks{} {}\n", labels, self.net_attacks));
+        res.push_str(&format!("restarts{} {}\n", labels, self.restarts));
+        res.push_str(&format!("disk_attacks{} {}\n", labels, self.disk_attacks));
+        res
     }
 
     pub fn log(&self, ip: &IP) {
