@@ -129,36 +129,38 @@ impl Update for MyServer {
         &self,
         req: Request<Streaming<NodeUpdate>>,
     ) -> Result<Response<Self::GetUpdatesStream>, Status> {
+        // connection info is added in the tower for tls connection and must be present
         let conn_info = req.extensions().get::<Arc<ConnInfo>>().unwrap();
-        self.state.increase_mratls_conns();
         let remote_ip = conn_info.addr.ip().to_string();
         let tx = self.tx.clone();
         let mut rx = self.tx.subscribe();
         let mut inbound = req.into_inner();
-        let ds = self.state.clone();
+        let state = self.state.clone();
 
         let stream = async_stream::stream! {
-            let full_update_list: Vec<NodeUpdate> = ds.get_node_list().into_iter().map(Into::<NodeUpdate>::into).collect();
+            state.declare_myself_public();
+            state.increase_mratls_conns();
+
+            let full_update_list: Vec<NodeUpdate> = state.get_node_list().into_iter().map(Into::<NodeUpdate>::into).collect();
             for update in full_update_list {
                 yield Ok(update);
             }
 
+            let error_status: Status;
             loop {
                 tokio::select! {
                     Some(msg) = inbound.next() => {
                         match msg {
-                            Ok(mut update) => {
-                                if update.ip == "localhost" {
-                                    update.ip = remote_ip.clone();
-                                    // note that we don't set this node online,
-                                    // as it can be behind NAT
+                            Ok(update) => {
+                                if update.ip != remote_ip {
+                                    println!("node {remote_ip} is forwarding us the update for {}", update.ip);
                                 }
-                                if update.ip != "127.0.0.1" && ds.process_node_update(update.clone().into()) && tx.send(update.clone()).is_err() {
+                                if state.process_node_update(update.clone().into()) && tx.send(update.clone()).is_err() {
                                     println!("tokio broadcast receivers had an issue consuming the channel");
                                 };
                             }
                             Err(e) => {
-                                yield Err(Status::internal(format!("Error receiving client stream: {}", e)));
+                                error_status = Status::internal(format!("Error receiving client stream: {}", e));
                                 break;
                             }
                         }
@@ -167,13 +169,14 @@ impl Update for MyServer {
                         yield Ok(update);
                         // disconnect client if too many connections are active
                         if tx.receiver_count() > 9 {
-                            yield Err(Status::internal("Already have too many clients. Connect to another server."));
-                            return;
+                            error_status = Status::internal("Already have too many clients. Connect to another server.");
+                            break;
                         }
                     }
-
                 }
             }
+            yield Err(error_status);
+            state.decrease_mratls_conns();
         };
 
         Ok(Response::new(Box::pin(stream) as Self::GetUpdatesStream))

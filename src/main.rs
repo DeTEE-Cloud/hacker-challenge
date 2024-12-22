@@ -6,14 +6,14 @@ mod solana;
 
 use crate::persistence::SealError;
 use crate::{
-    datastore::LOCALHOST, grpc::challenge::NodeUpdate, persistence::KeysFile,
-    persistence::SealedFile, solana::SolClient,
+    grpc::challenge::NodeUpdate, persistence::KeysFile, persistence::SealedFile, solana::SolClient,
 };
 use datastore::State;
 use detee_sgx::{InstanceMeasurement, RaTlsConfig};
 use std::{
     fs::File,
     io::{BufRead, BufReader},
+    io::{Error, ErrorKind},
     sync::Arc,
 };
 use tokio::{
@@ -26,10 +26,16 @@ const INIT_NODES_FILE: &str = "/host/detee_challenge_nodes";
 const KEYS_FILE: &str = "/host/main/TRY_TO_HACK_THIS";
 const MAX_CONNECTIONS: usize = 3;
 
-pub async fn localhost_cron(state: Arc<State>, tx: Sender<NodeUpdate>) {
+async fn resolve_my_ip() -> Result<String, Error> {
+    let err = "Can't resolve my external IP, try again";
+    let ip = public_ip::addr_v4().await.ok_or(Error::new(ErrorKind::Other, err))?;
+    Ok(format!("{}", ip))
+}
+
+pub async fn heartbeat_cron(my_ip: String, state: Arc<State>, tx: Sender<NodeUpdate>) {
     loop {
         sleep(Duration::from_secs(60)).await;
-        let _ = tx.send((LOCALHOST.to_string(), state.get_localhost()).into());
+        let _ = tx.send((my_ip.clone(), state.get_my_info()).into());
         state.remove_inactive_nodes();
     }
 }
@@ -103,14 +109,15 @@ async fn main() {
     let ratls_config = RaTlsConfig::new()
         .allow_instance_measurement(InstanceMeasurement::new().with_current_mrenclave().unwrap());
 
-    let state = Arc::new(State::new_with_localhost());
+    let my_ip = resolve_my_ip().await.unwrap();
+    let state = Arc::new(State::new(my_ip.clone()));
     let sol_client = Arc::new(get_sol_client(state.clone(), ratls_config.clone()).await);
 
     let (tx, _) = broadcast::channel(500);
 
     let mut tasks = JoinSet::new();
 
-    tasks.spawn(localhost_cron(state.clone(), tx.clone()));
+    tasks.spawn(heartbeat_cron(my_ip.clone(), state.clone(), tx.clone()));
     tasks.spawn(http_server::init(state.clone(), sol_client.clone()));
     tasks.spawn(
         grpc::server::MyServer::init(
@@ -125,16 +132,26 @@ async fn main() {
     if let Ok(input) = std::fs::read_to_string(INIT_NODES_FILE) {
         for line in input.lines() {
             tasks.spawn(
-                grpc::client::ConnManager::init(state.clone(), ratls_config.clone(), tx.clone())
-                    .start_with_node(line.to_string()),
+                grpc::client::ConnManager::init(
+                    my_ip.clone(),
+                    state.clone(),
+                    ratls_config.clone(),
+                    tx.clone(),
+                )
+                .start_with_node(line.to_string()),
             );
         }
     }
 
     for _ in 0..MAX_CONNECTIONS {
         tasks.spawn(
-            grpc::client::ConnManager::init(state.clone(), ratls_config.clone(), tx.clone())
-                .start(),
+            grpc::client::ConnManager::init(
+                my_ip.clone(),
+                state.clone(),
+                ratls_config.clone(),
+                tx.clone(),
+            )
+            .start(),
         );
     }
 

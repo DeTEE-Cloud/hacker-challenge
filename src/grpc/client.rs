@@ -1,6 +1,6 @@
 use super::challenge::{Keys, NodeUpdate};
 use crate::{
-    datastore::{State, LOCALHOST},
+    datastore::State,
     grpc::challenge::{update_client::UpdateClient, Empty},
 };
 use detee_sgx::RaTlsConfig;
@@ -13,14 +13,20 @@ use tokio_stream::{wrappers::BroadcastStream, StreamExt};
 
 #[derive(Clone)]
 pub struct ConnManager {
+    my_ip: String,
     state: Arc<State>,
     tx: Sender<NodeUpdate>,
     ratls_config: RaTlsConfig,
 }
 
 impl ConnManager {
-    pub fn init(state: Arc<State>, ratls_config: RaTlsConfig, tx: Sender<NodeUpdate>) -> Self {
-        Self { state, ratls_config, tx }
+    pub fn init(
+        my_ip: String,
+        state: Arc<State>,
+        ratls_config: RaTlsConfig,
+        tx: Sender<NodeUpdate>,
+    ) -> Self {
+        Self { my_ip, state, ratls_config, tx }
     }
 
     pub async fn start_with_node(self, node_ip: String) {
@@ -29,10 +35,8 @@ impl ConnManager {
 
     pub async fn start(self) {
         loop {
-            if let Some(node) = self.state.get_random_node() {
-                if node != LOCALHOST {
-                    self.connect_wrapper(node.clone()).await;
-                }
+            if let Some(ip) = self.state.get_random_disconnected_node() {
+                self.connect_wrapper(ip.clone()).await;
             }
             sleep(Duration::from_secs(3)).await;
         }
@@ -96,17 +100,9 @@ impl ConnManager {
         })?;
         let mut resp_stream = response.into_inner();
 
-        let _ = self.tx.send((LOCALHOST.to_string(), self.state.get_localhost()).into());
+        let _ = self.tx.send((self.my_ip.clone(), self.state.get_my_info()).into());
 
-        while let Some(mut update) = resp_stream.message().await? {
-            // "localhost" IPs need to be changed to the real IP of the counterpart
-            if update.ip == LOCALHOST {
-                update.ip = node_ip.clone();
-                // since we are connecting TO this server, we have a guarantee that this
-                // server is not behind NAT, so we can set it public
-                update.public = true;
-            }
-
+        while let Some(update) = resp_stream.message().await? {
             // update the entire network in case the information is new
             if self.state.process_node_update(update.clone().into())
                 && self.tx.send(update.clone()).is_err()

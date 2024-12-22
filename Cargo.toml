@@ -11,8 +11,10 @@ actix-web = "4.9"
 async-stream = "0.3"
 chrono = "0.4"
 dashmap = "6.1"
+tonic = "0.12"
 prost = "0.13"
 prost-types = "0.13"
+public-ip = "0.2"
 rand = "0.8"
 serde = { version = "1.0", features = ["derive"] }
 serde_with = { version = "3.11", features = ["macros", "base64"] }
@@ -24,7 +26,6 @@ spl-associated-token-account = "5.0"
 spl-token = "6.0"
 tokio = { version = "1.40", features = ["macros", "rt-multi-thread", "fs"] } # this can be "full"
 tokio-stream = { version = "0.1", features = ["sync"] }
-tonic = "0.12"
 # sgx poc dependencies
 rustls = "0.23"
 tokio-rustls = "0.26"

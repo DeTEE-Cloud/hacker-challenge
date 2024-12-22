@@ -5,7 +5,6 @@ use serde_with::{serde_as, TimestampSeconds};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 type IP = String;
-pub const LOCALHOST: &str = "localhost";
 const LOG_PATH: &str = "/host/main/logs";
 const LOCAL_INFO_FILE: &str = "/host/main/node_info";
 
@@ -103,16 +102,17 @@ impl NodeInfo {
 /// Multithreaded state, designed to be
 /// shared everywhere in the code
 pub struct State {
+    my_ip: String,
     nodes: DashMap<IP, NodeInfo>,
     conns: DashSet<IP>,
 }
 
 impl State {
-    pub fn new_with_localhost() -> Self {
-        let localhost_info = NodeInfo::load();
-        let state = Self { nodes: DashMap::new(), conns: DashSet::new() };
-        state.nodes.insert(LOCALHOST.to_string(), localhost_info);
-        state
+    pub fn new(my_ip: String) -> Self {
+        let nodes = DashMap::new();
+        let my_info = NodeInfo::load();
+        nodes.insert(my_ip.clone(), my_info);
+        Self { my_ip, nodes, conns: DashSet::new() }
     }
 
     pub fn add_conn(&self, ip: &str) {
@@ -124,49 +124,67 @@ impl State {
     }
 
     pub fn increase_mint_requests(&self) {
-        if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
-            localhost_info.mint_requests += 1;
-            localhost_info.log(localhost_info.key());
-            localhost_info.save();
+        if let Some(mut my_info) = self.nodes.get_mut(&self.my_ip) {
+            my_info.mint_requests += 1;
+            my_info.log(my_info.key());
+            my_info.save();
         }
     }
 
     pub fn increase_mints(&self) {
-        if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
-            localhost_info.mints += 1;
-            localhost_info.log(localhost_info.key());
-            localhost_info.save();
+        if let Some(mut my_info) = self.nodes.get_mut(&self.my_ip) {
+            my_info.mints += 1;
+            my_info.log(my_info.key());
+            my_info.save();
         }
     }
 
     pub fn increase_mratls_conns(&self) {
-        if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
-            localhost_info.mratls_conns += 1;
-            localhost_info.log(localhost_info.key());
-            localhost_info.save();
+        if let Some(mut my_info) = self.nodes.get_mut(&self.my_ip) {
+            my_info.mratls_conns += 1;
+            my_info.log(my_info.key());
+            my_info.save();
+        }
+    }
+
+    pub fn decrease_mratls_conns(&self) {
+        if let Some(mut my_info) = self.nodes.get_mut(&self.my_ip) {
+            if my_info.mratls_conns > 0 {
+                my_info.mratls_conns -= 1;
+                my_info.log(my_info.key());
+                my_info.save();
+            }
         }
     }
 
     pub fn increase_disk_attacks(&self) {
-        if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
-            localhost_info.disk_attacks += 1;
-            localhost_info.log(localhost_info.key());
-            localhost_info.save();
+        if let Some(mut my_info) = self.nodes.get_mut(&self.my_ip) {
+            my_info.disk_attacks += 1;
+            my_info.log(my_info.key());
+            my_info.save();
         }
     }
 
     pub fn increase_net_attacks(&self) {
-        if let Some(mut localhost_info) = self.nodes.get_mut(LOCALHOST) {
-            localhost_info.net_attacks += 1;
-            localhost_info.log(localhost_info.key());
-            localhost_info.save();
+        if let Some(mut my_info) = self.nodes.get_mut(&self.my_ip) {
+            my_info.net_attacks += 1;
+            my_info.log(my_info.key());
+            my_info.save();
         }
     }
 
-    pub fn get_localhost(&self) -> NodeInfo {
-        let mut localhost = self.nodes.get_mut(LOCALHOST).expect("no localhost node");
-        localhost.keepalive = SystemTime::now();
-        localhost.clone()
+    pub fn declare_myself_public(&self) {
+        if let Some(mut my_info) = self.nodes.get_mut(&self.my_ip) {
+            my_info.public = true;
+            my_info.log(my_info.key());
+            my_info.save();
+        }
+    }
+
+    pub fn get_my_info(&self) -> NodeInfo {
+        let mut my_info = self.nodes.get_mut(&self.my_ip).expect("no info for this node");
+        my_info.keepalive = SystemTime::now();
+        my_info.clone()
     }
 
     /// This returns true if NodeInfo got modified.
@@ -188,7 +206,7 @@ impl State {
     }
 
     // returns a random node that does not have an active connection
-    pub fn get_random_node(&self) -> Option<String> {
+    pub fn get_random_disconnected_node(&self) -> Option<String> {
         use rand::{rngs::OsRng, RngCore};
         let len = self.nodes.len();
         if len == 0 {
@@ -200,7 +218,7 @@ impl State {
             .map(|n| n.key().clone())
             .cycle()
             .skip(skip)
-            .find(|k| !self.conns.contains(k))
+            .find(|ip| ip != &self.my_ip && !self.conns.contains(ip))
     }
 
     pub fn remove_inactive_nodes(&self) {

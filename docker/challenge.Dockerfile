@@ -7,7 +7,7 @@ RUN mkdir sgx_libs &&\
 
 FROM ubuntu:20.04
 
-RUN apt update -y && apt install -y jq curl
+RUN apt update -y && apt install -y jq curl && rm -rf /var/lib/apt/lists/*
 
 COPY challenge.sh /challenge.sh
 COPY challenge.tar.gz /challenge.tar.gz
