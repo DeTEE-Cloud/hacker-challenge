@@ -6,7 +6,8 @@ mod solana;
 
 use crate::persistence::SealError;
 use crate::{
-    grpc::challenge::NodeUpdate, persistence::KeysFile, persistence::SealedFile, solana::SolClient,
+    grpc::challenge::NodeUpdate, grpc::InternalNodeUpdate, persistence::KeysFile,
+    persistence::SealedFile, solana::SolClient,
 };
 use datastore::State;
 use detee_sgx::{InstanceMeasurement, RaTlsConfig};
@@ -45,11 +46,12 @@ async fn resolve_my_ip() -> Result<String, Error> {
     Ok(format!("{}", ip))
 }
 
-pub async fn heartbeat_cron(my_ip: String, state: Arc<State>, tx: Sender<NodeUpdate>) {
+pub async fn heartbeat_cron(my_ip: String, state: Arc<State>, tx: Sender<InternalNodeUpdate>) {
     loop {
         sleep(Duration::from_secs(60)).await;
         println!("Heartbeat...");
-        let _ = tx.send((my_ip.clone(), state.get_my_info()).into());
+        let update = (my_ip.clone(), state.get_my_info()).into();
+        let _ = tx.send(InternalNodeUpdate { sender_ip: my_ip.clone(), update });
         state.remove_inactive_nodes();
     }
 }

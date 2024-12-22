@@ -1,4 +1,5 @@
 use super::challenge::{update_server::UpdateServer, Empty, Keys, NodeUpdate};
+use super::InternalNodeUpdate;
 use crate::{datastore::State, grpc::challenge::update_server::Update};
 use detee_sgx::RaTlsConfig;
 use rustls::pki_types::CertificateDer;
@@ -9,7 +10,7 @@ use tonic::{Request, Response, Status, Streaming};
 
 pub struct MyServer {
     state: Arc<State>,
-    tx: Sender<NodeUpdate>,
+    tx: Sender<InternalNodeUpdate>,
     ratls_config: RaTlsConfig,
     keys: Keys, // For sending secret keys to new nodes ;)
 }
@@ -19,7 +20,7 @@ impl MyServer {
         state: Arc<State>,
         keys: Keys,
         ratls_config: RaTlsConfig,
-        tx: Sender<NodeUpdate>,
+        tx: Sender<InternalNodeUpdate>,
     ) -> Self {
         Self { state, tx, keys, ratls_config }
     }
@@ -160,9 +161,13 @@ impl Update for MyServer {
                                 } else {
                                     println!("Node {remote_ip} is forwarding the update of {}", update.ip);
                                 }
-                                if state.process_node_update(update.clone().into()) && tx.send(update.clone()).is_err() {
-                                    println!("Tokio broadcast receivers had an issue consuming the channel");
-                                };
+
+                                if state.process_node_update(update.clone().into()) {
+                                    // if process update returns true, the update must be forwarded
+                                    if tx.send(InternalNodeUpdate { sender_ip: remote_ip.clone(), update: update.clone() }).is_err() {
+                                        println!("Tokio broadcast receivers had an issue consuming the channel");
+                                    };
+                                }
                             }
                             Err(e) => {
                                 error_status = Status::internal(format!("Error receiving client stream: {}", e));
@@ -171,7 +176,10 @@ impl Update for MyServer {
                         }
                     }
                     Ok(update) = rx.recv() => {
-                        yield Ok(update);
+                        if update.sender_ip != remote_ip {
+                            // don't bounce back the update we just received
+                            yield Ok(update.update);
+                        }
                         // disconnect client if too many connections are active
                         if tx.receiver_count() > 9 {
                             error_status = Status::internal("Already have too many clients. Connect to another server.");

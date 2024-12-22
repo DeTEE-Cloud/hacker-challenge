@@ -192,7 +192,7 @@ impl State {
     /// This returns true if the update should be further forwarded
     /// For example, we never forward our own updates that came back
     pub fn process_node_update(&self, (ip, node_info): (String, NodeInfo)) -> bool {
-        let is_update_mine = ip == self.my_ip;
+        let is_update_mine = ip.eq(&self.my_ip);
         let is_update_new = self
             .nodes
             .get(&ip)

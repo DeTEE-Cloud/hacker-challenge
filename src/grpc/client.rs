@@ -1,4 +1,5 @@
-use super::challenge::{Keys, NodeUpdate};
+use super::challenge::Keys;
+use super::InternalNodeUpdate;
 use crate::{
     datastore::State,
     grpc::challenge::{update_client::UpdateClient, Empty},
@@ -15,7 +16,7 @@ use tokio_stream::{wrappers::BroadcastStream, StreamExt};
 pub struct ConnManager {
     my_ip: String,
     state: Arc<State>,
-    tx: Sender<NodeUpdate>,
+    tx: Sender<InternalNodeUpdate>,
     ratls_config: RaTlsConfig,
 }
 
@@ -24,7 +25,7 @@ impl ConnManager {
         my_ip: String,
         state: Arc<State>,
         ratls_config: RaTlsConfig,
-        tx: Sender<NodeUpdate>,
+        tx: Sender<InternalNodeUpdate>,
     ) -> Self {
         Self { my_ip, state, ratls_config, tx }
     }
@@ -52,13 +53,13 @@ impl ConnManager {
         state.delete_conn(&node_ip);
     }
 
-    async fn connect(&self, node_ip: String) -> Result<(), Box<dyn std::error::Error>> {
+    async fn connect(&self, remote_ip: String) -> Result<(), Box<dyn std::error::Error>> {
         use detee_sgx::RaTlsConfigBuilder;
         use hyper::Uri;
         use hyper_util::{client::legacy::connect::HttpConnector, rt::TokioExecutor};
         use tokio_rustls::rustls::ClientConfig;
 
-        println!("Connecting to {node_ip}...");
+        println!("Connecting to {remote_ip}...");
 
         let tls = ClientConfig::from_ratls_config(self.ratls_config.clone())
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("{}", e)))?;
@@ -66,7 +67,7 @@ impl ConnManager {
         let mut http = HttpConnector::new();
         http.enforce_http(false);
 
-        let cloned_node_ip = node_ip.clone();
+        let cloned_node_ip = remote_ip.clone();
 
         let connector = tower::ServiceBuilder::new()
             .layer_fn(move |s| {
@@ -91,9 +92,18 @@ impl ConnManager {
         let mut client = UpdateClient::with_origin(client, uri);
 
         let rx = self.tx.subscribe();
-        let rx_stream = BroadcastStream::new(rx).filter_map(|n| n.ok());
+        let cloned_remote_ip = remote_ip.clone();
+        let rx_stream =
+            BroadcastStream::new(rx).filter_map(|n| n.ok()).filter_map(move |int_update| {
+                if int_update.sender_ip != cloned_remote_ip {
+                    Some(int_update.update)
+                } else {
+                    None
+                }
+            });
+
         let response = client.get_updates(rx_stream).await.map_err(|e| {
-            println!("Error connecting to {node_ip}: {e}");
+            println!("Error connecting to {remote_ip}: {e}");
             if e.to_string().contains("QuoteVerifyError") {
                 self.state.increase_net_attacks();
             }
@@ -101,15 +111,25 @@ impl ConnManager {
         })?;
         let mut resp_stream = response.into_inner();
 
-        let _ = self.tx.send((self.my_ip.clone(), self.state.get_my_info()).into());
+        // Immediately send our info as a network update
+        let my_info = (self.my_ip.clone(), self.state.get_my_info()).into();
+        let _ = self.tx.send(InternalNodeUpdate { sender_ip: self.my_ip.clone(), update: my_info });
 
         while let Some(update) = resp_stream.message().await? {
             // update the entire network in case the information is new
-            if self.state.process_node_update(update.clone().into())
-                && self.tx.send(update.clone()).is_err()
-            {
-                println!("Tokio broadcast receivers had an issue consuming the channel");
-            };
+            if self.state.process_node_update(update.clone().into()) {
+                // if process update returns true, the update must be forwarded
+                if self
+                    .tx
+                    .send(InternalNodeUpdate {
+                        sender_ip: remote_ip.clone(),
+                        update: update.clone(),
+                    })
+                    .is_err()
+                {
+                    println!("Tokio broadcast receivers had an issue consuming the channel");
+                };
+            }
         }
 
         Ok(())

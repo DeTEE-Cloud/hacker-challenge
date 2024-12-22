@@ -7,6 +7,12 @@ pub mod challenge {
     tonic::include_proto!("challenge");
 }
 
+#[derive(Clone, PartialEq)]
+pub struct InternalNodeUpdate {
+    pub sender_ip: String,
+    pub update: NodeUpdate,
+}
+
 impl From<(String, NodeInfo)> for NodeUpdate {
     fn from((ip, info): (String, NodeInfo)) -> Self {
         NodeUpdate {
