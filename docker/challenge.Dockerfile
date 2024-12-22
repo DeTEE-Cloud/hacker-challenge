@@ -17,6 +17,7 @@ COPY --from=build /opt/occlum/build/bin/occlum-run /opt/occlum/build/bin/occlum-
 COPY --from=build /opt/occlum/build/bin/occlum /usr/bin/occlum
 COPY --from=build /sgx_libs /sgx_libs
 RUN cp /sgx_libs/* /usr/lib/x86_64-linux-gnu/
+RUN tar -xzf /challenge.tar.gz && cp /challenge.sh /challenge/challenge.sh
 
-WORKDIR /
-ENTRYPOINT ["/challenge.sh"]
+WORKDIR /challenge
+ENTRYPOINT ["/challenge/challenge.sh"]

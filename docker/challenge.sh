@@ -2,8 +2,6 @@
 
 # This script is the entrypoint of the challenge container
 
-tar -xzf challenge.tar.gz && cd challenge
-
 if [ -z "${INIT_NODES}" ]; then
   echo "The INIT_NODES environment variable is not set."
 else

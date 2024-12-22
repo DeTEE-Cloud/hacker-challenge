@@ -41,7 +41,7 @@ echo "Waiting for the network root to start"
 docker run --device /dev/sgx/enclave \
            --device /dev/sgx/provision \
            --name "hacker-challenge" \
-           -d hacker-challenge:latest
+           -d detee/hacker-challenge:latest
 while true; do
     echo -n "." && sleep 1
     docker logs hacker-challenge | grep -q "SOL" && echo && break
@@ -62,7 +62,7 @@ for p in {31311..31320}; do
                --env INIT_NODES="172.17.0.2 172.17.0.3 172.17.0.4" \
                -v "/tmp/hacker-challenge${p}:/challenge/main" \
                --name "hacker-challenge${p}" -p "${p}:31372" \
-               -d hacker-challenge:latest
+               -d detee/hacker-challenge:latest
 done
 sleep 15 # Wait for the cluster to start
 
