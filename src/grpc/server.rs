@@ -136,10 +136,11 @@ impl Update for MyServer {
         let mut rx = self.tx.subscribe();
         let mut inbound = req.into_inner();
         let state = self.state.clone();
+        let my_ip = self.state.get_my_ip();
 
         let stream = async_stream::stream! {
             state.declare_myself_public();
-            state.increase_mratls_conns();
+            state.add_conn(&remote_ip);
 
             let full_update_list: Vec<NodeUpdate> = state.get_node_list().into_iter().map(Into::<NodeUpdate>::into).collect();
             for update in full_update_list {
@@ -152,11 +153,15 @@ impl Update for MyServer {
                     Some(msg) = inbound.next() => {
                         match msg {
                             Ok(update) => {
-                                if update.ip != remote_ip {
-                                    println!("node {remote_ip} is forwarding us the update for {}", update.ip);
+                                if update.ip == remote_ip {
+                                    println!("Node {remote_ip} is sending it's own update");
+                                } else if update.ip == my_ip {
+                                    println!("Node {remote_ip} is forwarding our past update");
+                                } else {
+                                    println!("Node {remote_ip} is forwarding the update of {}", update.ip);
                                 }
                                 if state.process_node_update(update.clone().into()) && tx.send(update.clone()).is_err() {
-                                    println!("tokio broadcast receivers had an issue consuming the channel");
+                                    println!("Tokio broadcast receivers had an issue consuming the channel");
                                 };
                             }
                             Err(e) => {
@@ -175,7 +180,7 @@ impl Update for MyServer {
                     }
                 }
             }
-            state.decrease_mratls_conns();
+            state.delete_conn(&remote_ip);
             yield Err(error_status);
         };
 

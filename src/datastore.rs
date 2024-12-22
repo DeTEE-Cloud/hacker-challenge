@@ -117,10 +117,12 @@ impl State {
 
     pub fn add_conn(&self, ip: &str) {
         self.conns.insert(ip.to_string());
+        self.increase_mratls_conns();
     }
 
     pub fn delete_conn(&self, ip: &str) {
         self.conns.remove(ip);
+        self.decrease_mratls_conns();
     }
 
     pub fn increase_mint_requests(&self) {
@@ -187,8 +189,10 @@ impl State {
         my_info.clone()
     }
 
-    /// This returns true if NodeInfo got modified.
+    /// This returns true if the update should be further forwarded
+    /// For example, we never forward our own updates that came back
     pub fn process_node_update(&self, (ip, node_info): (String, NodeInfo)) -> bool {
+        let is_update_mine = ip == self.my_ip;
         let is_update_new = self
             .nodes
             .get(&ip)
@@ -199,11 +203,15 @@ impl State {
             node_info.log(&ip);
             self.nodes.insert(ip, node_info);
         }
-        is_update_new
+        is_update_new && !is_update_mine
     }
 
     pub fn get_node_list(&self) -> Vec<(String, NodeInfo)> {
         self.nodes.clone().into_iter().collect()
+    }
+
+    pub fn get_my_ip(&self) -> String {
+        self.my_ip.clone()
     }
 
     // returns a random node that does not have an active connection
