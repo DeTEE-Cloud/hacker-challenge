@@ -26,7 +26,7 @@ pub struct NodeInfo {
 
 impl NodeInfo {
     pub fn is_newer_than(&self, older_self: &Self) -> bool {
-        self.keepalive > older_self.keepalive
+        self.keepalive >= older_self.keepalive
     }
 
     pub fn to_json(&self) -> String {
@@ -188,17 +188,18 @@ impl State {
     }
 
     /// This returns true if NodeInfo got modified.
-    pub fn process_node_update(&self, (ip, mut node_info): (String, NodeInfo)) -> bool {
-        if let Some(old_node) = self.nodes.get(&ip) {
-            if !node_info.is_newer_than(&old_node) {
-                return false;
-            }
-            node_info.public = node_info.public || old_node.public;
+    pub fn process_node_update(&self, (ip, node_info): (String, NodeInfo)) -> bool {
+        let is_update_new = self
+            .nodes
+            .get(&ip)
+            .map(|curr_info| node_info.is_newer_than(&curr_info))
+            .unwrap_or(true);
+        if is_update_new {
+            println!("Inserting: {}, {}", ip, node_info.to_json());
+            node_info.log(&ip);
+            self.nodes.insert(ip, node_info);
         }
-        println!("Inserting: {}, {}", ip, node_info.to_json());
-        node_info.log(&ip);
-        self.nodes.insert(ip, node_info);
-        true
+        is_update_new
     }
 
     pub fn get_node_list(&self) -> Vec<(String, NodeInfo)> {

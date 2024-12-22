@@ -33,7 +33,7 @@ impl From<(String, datastore::NodeInfo)> for NodesResp {
         let last_keepalive: DateTime<Utc> = node_info.keepalive.into();
         let joined_at = joined_at.format("%Y-%m-%d %H:%M:%S").to_string();
         let last_keepalive = last_keepalive.format("%Y-%m-%d %H:%M:%S").to_string();
-        crate::http_server::NodesResp {
+        NodesResp {
             ip,
             joined_at,
             last_keepalive,

@@ -175,8 +175,8 @@ impl Update for MyServer {
                     }
                 }
             }
-            yield Err(error_status);
             state.decrease_mratls_conns();
+            yield Err(error_status);
         };
 
         Ok(Response::new(Box::pin(stream) as Self::GetUpdatesStream))
