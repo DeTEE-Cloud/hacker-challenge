@@ -20,8 +20,13 @@ if [ "$prerequisites" == "--prep" ]; then
     (cd occlum/tools/toolchains/utils_lib && ./build.sh)
 fi
 
-echo "Building the hacker-challenge signed bundle"
-occlum-cargo build --release
+if [ -n "$TEST" ]; then
+    echo "Building the hacker-challenge with test feature"
+    occlum-cargo build --release --features test
+else
+    echo "Building the hacker-challenge"
+    occlum-cargo build --release
+fi
 strip target/x86_64-unknown-linux-musl/release/hacker-challenge
 sha256sum target/x86_64-unknown-linux-musl/release/hacker-challenge
 

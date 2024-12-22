@@ -12,8 +12,8 @@ use datastore::State;
 use detee_sgx::{InstanceMeasurement, RaTlsConfig};
 use std::{
     fs::File,
+    io::Error,
     io::{BufRead, BufReader},
-    io::{Error, ErrorKind},
     sync::Arc,
 };
 use tokio::{
@@ -26,9 +26,22 @@ const INIT_NODES_FILE: &str = "/host/detee_challenge_nodes";
 const KEYS_FILE: &str = "/host/main/TRY_TO_HACK_THIS";
 const MAX_CONNECTIONS: usize = 3;
 
+#[cfg(feature = "test")]
+async fn resolve_my_ip() -> Result<String, Error> {
+    let node_ip = File::open("/host/detee_node_ip")?;
+    let mut reader = BufReader::new(node_ip);
+    let mut ip = String::new();
+    reader.read_line(&mut ip)?;
+    if ip.ends_with('\n') {
+        ip.pop();
+    }
+    Ok(ip)
+}
+
+#[cfg(not(feature = "test"))]
 async fn resolve_my_ip() -> Result<String, Error> {
     let err = "Can't resolve my external IP, try again";
-    let ip = public_ip::addr_v4().await.ok_or(Error::new(ErrorKind::Other, err))?;
+    let ip = public_ip::addr_v4().await.ok_or(Error::new(std::io::ErrorKind::Other, err))?;
     Ok(format!("{}", ip))
 }
 
@@ -108,8 +121,9 @@ async fn main() {
     env_logger::init_from_env(env_logger::Env::default().default_filter_or("warn"));
     let ratls_config = RaTlsConfig::new()
         .allow_instance_measurement(InstanceMeasurement::new().with_current_mrenclave().unwrap());
-
     let my_ip = resolve_my_ip().await.unwrap();
+    println!("Starting on IP {}", my_ip);
+
     let state = Arc::new(State::new(my_ip.clone()));
     let sol_client = Arc::new(get_sol_client(state.clone(), ratls_config.clone()).await);
 

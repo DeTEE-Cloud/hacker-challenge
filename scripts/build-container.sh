@@ -14,7 +14,11 @@ fi
 
 cd docker
 cp ../challenge_instance/challenge.tar.gz challenge.tar.gz
-docker build -f challenge.Dockerfile -t detee/hacker-challenge:latest .
+if [ -n "$TEST" ]; then
+    docker build -f challenge.Dockerfile -t detee/hacker-challenge:test .
+else
+    docker build -f challenge.Dockerfile -t detee/hacker-challenge:latest .
+fi
 cd ..
 
 echo "Container named 'hacker-challenge' built"

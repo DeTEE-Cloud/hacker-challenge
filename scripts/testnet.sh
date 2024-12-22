@@ -31,45 +31,67 @@ function build_mint_sol_tool() {
     cd ..
 }
 
-source "${script_dir}/build-container.sh"
-build_mint_sol_tool
+TEST=1 ./${script_dir}/build-container.sh
+[ -e "${script_dir}/mint_sol" ] || build_mint_sol_tool
 
-# Cleanup old containers and run the network root
-docker ps -a | grep 'hacker-challenge' | awk '{ print $NF }' | xargs docker rm -f || true
+# Cleanup old containers and the network
+echo "Creating the network and the root node"
+docker ps -a | grep 'dthc' | awk '{ print $NF }' | xargs docker rm -f || true
+docker network inspect dthc > /dev/null 2>&1 \
+    || docker network create --subnet=172.18.0.0/24 dthc \
+    || true
 
-echo "Waiting for the network root to start"
-docker run --device /dev/sgx/enclave \
+echo "Waiting for the root node to start"
+# 172.18.0.1 is for the network gateway
+docker run --name dthc-root \
+           --network dthc -d \
+           --ip 172.18.0.2 \
+           --env NODE_IP="172.18.0.2" \
            --device /dev/sgx/provision \
-           --name "hacker-challenge" \
-           -d detee/hacker-challenge:latest
+           --device /dev/sgx/enclave \
+           detee/hacker-challenge:test
 while true; do
     echo -n "." && sleep 1
-    docker logs hacker-challenge | grep -q "SOL" && echo && break
+    docker logs dthc-root | grep -q "SOL" && echo && break
 done
 
 echo "Sending SOL to the root and waiting for the mint"
-address=$(docker logs hacker-challenge | grep 'SOL' | awk '{ print $NF }')
+address=$(docker logs dthc-root | grep 'SOL' | awk '{ print $NF }')
 "${script_dir}"/mint_sol "${address}"
 while true; do
     echo -n "." && sleep 1
-    docker logs hacker-challenge | grep -q "Mint created" && echo && break
+    docker logs dthc-root | grep -q "Mint created" && echo && break
 done
 
 echo "Creating the cluster"
-for p in {31311..31320}; do
-    docker run --device /dev/sgx/enclave \
+for n in {1..20}; do
+    #init_nodes=$(docker inspect dthc-root --format '{{ .NetworkSettings.Networks.dthc.IPAddress }}')
+    node_ip="172.18.0.$((2 + n))"
+    node_port=$((31300 + n))
+    node_volume="/tmp/dthc${n}"
+
+    docker run --name dthc${n} \
+               --network dthc -d \
+               --ip ${node_ip} \
+               --env NODE_IP="${node_ip}" \
+               --env INIT_NODES="172.18.0.2 172.18.0.3 172.18.0.4" \
+               --volume ${node_volume}:/challenge/main \
+               --publish ${node_port}:31372 \
                --device /dev/sgx/provision \
-               --env INIT_NODES="172.17.0.2 172.17.0.3 172.17.0.4" \
-               -v "/tmp/hacker-challenge${p}:/challenge/main" \
-               --name "hacker-challenge${p}" -p "${p}:31372" \
-               -d detee/hacker-challenge:latest
+               --device /dev/sgx/enclave \
+               detee/hacker-challenge:test
 done
 sleep 15 # Wait for the cluster to start
 
 echo "Running the test mint"
-for p in {31311..31320}; do
-    curl -X POST "127.0.0.1:${p}/mint" \
+for n in {1..20}; do
+    node_port=$((31300 + n))
+    curl -X POST "127.0.0.1:${node_port}/mint" \
          --json '{"wallet": "EZT16iP1SQVUFf1AJN6oiE5BZPnyBUqaKDkZ4oZRsvhR"}' \
          --connect-timeout 5 2> /dev/null
     echo ""
 done
+
+# curl 127.0.0.1:31303/metrics
+# curl -X POST 127.0.0.1:31303/mint -d '{"wallet": "EZT16iP1SQVUFf1AJN6oiE5BZPnyBUqaKDkZ4oZRsvhR"}' -H 'Content-Type: application/json'
+# docker run --network dthc -d --name dthc-3 --ip 172.18.0.3 --env NODE_IP='172.18.0.3' --env INIT_NODES='172.18.0.2' -v /tmp/dthc3:/challenge/main -p 31303:31372 --device /dev/sgx/provision --device /dev/sgx/enclave detee/hacker-challenge:test
