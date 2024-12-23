@@ -1,59 +1,60 @@
-use super::challenge::Keys;
-use super::InternalNodeUpdate;
+use super::{challenge::Keys, InternalNodeUpdate};
 use crate::{
     datastore::State,
     grpc::challenge::{update_client::UpdateClient, Empty},
 };
 use detee_sgx::RaTlsConfig;
-use std::{str::FromStr, sync::Arc};
-use tokio::{
-    sync::broadcast::Sender,
-    time::{sleep, Duration},
-};
+use std::{net::Ipv4Addr, str::FromStr, sync::Arc};
+use tokio::{sync::broadcast::Sender, time::Duration};
 use tokio_stream::{wrappers::BroadcastStream, StreamExt};
 
+pub async fn grpc_new_conn(
+    node_ip: String,
+    state: Arc<State>,
+    ra_cfg: RaTlsConfig,
+    tx: Sender<InternalNodeUpdate>,
+) {
+    if Ipv4Addr::from_str(&node_ip).is_err() {
+        println!("IPv4 address is invalid: {node_ip}");
+        return;
+    }
+    ConnManager::init(state, ra_cfg, tx).connect_to(node_ip).await
+}
+
+pub async fn grpc_query_keys(
+    node_ip: String,
+    state: Arc<State>,
+    ra_cfg: RaTlsConfig,
+) -> Result<Keys, Box<dyn std::error::Error>> {
+    if Ipv4Addr::from_str(&node_ip).is_err() {
+        let err = format!("IPv4 address is invalid: {node_ip}");
+        return Err(Box::new(std::io::Error::new(std::io::ErrorKind::Other, err)));
+    }
+    query_keys(node_ip, state, ra_cfg).await
+}
+
 #[derive(Clone)]
-pub struct ConnManager {
-    my_ip: String,
+struct ConnManager {
     state: Arc<State>,
     tx: Sender<InternalNodeUpdate>,
-    ratls_config: RaTlsConfig,
+    ra_cfg: RaTlsConfig,
 }
 
 impl ConnManager {
-    pub fn init(
-        my_ip: String,
-        state: Arc<State>,
-        ratls_config: RaTlsConfig,
-        tx: Sender<InternalNodeUpdate>,
-    ) -> Self {
-        Self { my_ip, state, ratls_config, tx }
+    fn init(state: Arc<State>, ra_cfg: RaTlsConfig, tx: Sender<InternalNodeUpdate>) -> Self {
+        Self { state, ra_cfg, tx }
     }
 
-    pub async fn start_with_node(self, node_ip: String) {
-        self.connect_wrapper(node_ip).await;
-    }
-
-    pub async fn start(self) {
-        loop {
-            if let Some(ip) = self.state.get_random_disconnected_node() {
-                println!("Found random disconnected node {ip}");
-                self.connect_wrapper(ip.clone()).await;
-            }
-            sleep(Duration::from_secs(3)).await;
-        }
-    }
-
-    async fn connect_wrapper(&self, node_ip: String) {
+    async fn connect_to(&self, node_ip: String) {
         let state = self.state.clone();
         state.add_conn(&node_ip);
-        if let Err(e) = self.connect(node_ip.clone()).await {
+        if let Err(e) = self.connect_to_int(node_ip.clone()).await {
             println!("Client connection for {node_ip} failed: {e:?}");
         }
         state.delete_conn(&node_ip);
     }
 
-    async fn connect(&self, remote_ip: String) -> Result<(), Box<dyn std::error::Error>> {
+    async fn connect_to_int(&self, remote_ip: String) -> Result<(), Box<dyn std::error::Error>> {
         use detee_sgx::RaTlsConfigBuilder;
         use hyper::Uri;
         use hyper_util::{client::legacy::connect::HttpConnector, rt::TokioExecutor};
@@ -61,7 +62,7 @@ impl ConnManager {
 
         println!("Connecting to {remote_ip}...");
 
-        let tls = ClientConfig::from_ratls_config(self.ratls_config.clone())
+        let tls = ClientConfig::from_ratls_config(self.ra_cfg.clone())
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("{}", e)))?;
 
         let mut http = HttpConnector::new();
@@ -79,6 +80,7 @@ impl ConnManager {
                     .enable_http2()
                     .wrap_connector(s)
             })
+            .timeout(Duration::from_secs(5))
             .map_request(move |_| {
                 Uri::from_str(&format!("https://{cloned_node_ip}:31373"))
                     .expect("Could not parse URI")
@@ -112,21 +114,12 @@ impl ConnManager {
         let mut resp_stream = response.into_inner();
 
         // Immediately send our info as a network update
-        let my_info = (self.my_ip.clone(), self.state.get_my_info()).into();
-        let _ = self.tx.send(InternalNodeUpdate { sender_ip: self.my_ip.clone(), update: my_info });
-
+        let _ = self.tx.send((self.state.get_my_ip(), self.state.get_my_info()).into());
         while let Some(update) = resp_stream.message().await? {
-            // update the entire network in case the information is new
+            // Update the entire network in case the information is new
             if self.state.process_node_update(update.clone().into()) {
-                // if process update returns true, the update must be forwarded
-                if self
-                    .tx
-                    .send(InternalNodeUpdate {
-                        sender_ip: remote_ip.clone(),
-                        update: update.clone(),
-                    })
-                    .is_err()
-                {
+                // If process update returns true, the update must be forwarded
+                if self.tx.send((remote_ip.clone(), update).into()).is_err() {
                     println!("Tokio broadcast receivers had an issue consuming the channel");
                 };
             }
@@ -136,10 +129,10 @@ impl ConnManager {
     }
 }
 
-pub async fn key_grabber(
-    state: Arc<State>,
+async fn query_keys(
     node_ip: String,
-    ratls_config: RaTlsConfig,
+    state: Arc<State>,
+    ra_cfg: RaTlsConfig,
 ) -> Result<Keys, Box<dyn std::error::Error>> {
     use detee_sgx::RaTlsConfigBuilder;
     use hyper::Uri;
@@ -148,7 +141,7 @@ pub async fn key_grabber(
 
     println!("Getting key from {node_ip}...");
 
-    let tls = ClientConfig::from_ratls_config(ratls_config)
+    let tls = ClientConfig::from_ratls_config(ra_cfg)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("{}", e)))?;
 
     let mut http = HttpConnector::new();
@@ -166,6 +159,7 @@ pub async fn key_grabber(
                 .enable_http2()
                 .wrap_connector(s)
         })
+        .timeout(Duration::from_secs(5))
         .map_request(move |_| {
             Uri::from_str(&format!("https://{cloned_node_ip}:31373")).expect("Could not parse URI")
         })

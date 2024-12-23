@@ -1,5 +1,7 @@
-use super::challenge::{update_server::UpdateServer, Empty, Keys, NodeUpdate};
-use super::InternalNodeUpdate;
+use super::{
+    challenge::{update_server::UpdateServer, Empty, Keys, NodeUpdate},
+    InternalNodeUpdate,
+};
 use crate::{datastore::State, grpc::challenge::update_server::Update};
 use detee_sgx::RaTlsConfig;
 use rustls::pki_types::CertificateDer;
@@ -8,21 +10,30 @@ use tokio::sync::broadcast::Sender;
 use tokio_stream::{Stream, StreamExt};
 use tonic::{Request, Response, Status, Streaming};
 
-pub struct MyServer {
+pub async fn grpc_new_server(
+    state: Arc<State>,
+    keys: Keys,
+    ra_cfg: RaTlsConfig,
+    tx: Sender<InternalNodeUpdate>,
+) {
+    NodeServer::init(state, keys, ra_cfg, tx).start().await
+}
+
+pub struct NodeServer {
     state: Arc<State>,
     tx: Sender<InternalNodeUpdate>,
-    ratls_config: RaTlsConfig,
+    ra_cfg: RaTlsConfig,
     keys: Keys, // For sending secret keys to new nodes ;)
 }
 
-impl MyServer {
+impl NodeServer {
     pub fn init(
         state: Arc<State>,
         keys: Keys,
-        ratls_config: RaTlsConfig,
+        ra_cfg: RaTlsConfig,
         tx: Sender<InternalNodeUpdate>,
     ) -> Self {
-        Self { state, tx, keys, ratls_config }
+        Self { state, tx, keys, ra_cfg }
     }
 
     pub async fn start(self) {
@@ -40,7 +51,7 @@ impl MyServer {
 
         // TODO: error handling, shouldn't have expects
 
-        let mut tls = ServerConfig::from_ratls_config(self.ratls_config.clone()).unwrap();
+        let mut tls = ServerConfig::from_ratls_config(self.ra_cfg.clone()).unwrap();
         tls.alpn_protocols = vec![b"h2".to_vec()];
 
         let state = self.state.clone();
@@ -119,7 +130,7 @@ struct ConnInfo {
 }
 
 #[tonic::async_trait]
-impl Update for MyServer {
+impl Update for NodeServer {
     type GetUpdatesStream = Pin<Box<dyn Stream<Item = Result<NodeUpdate, Status>> + Send>>;
 
     async fn get_keys(&self, _request: Request<Empty>) -> Result<Response<Keys>, Status> {
@@ -143,8 +154,8 @@ impl Update for MyServer {
             state.declare_myself_public();
             state.add_conn(&remote_ip);
 
-            let full_update_list: Vec<NodeUpdate> = state.get_node_list().into_iter().map(Into::<NodeUpdate>::into).collect();
-            for update in full_update_list {
+            let known_nodes: Vec<NodeUpdate> = state.get_nodes().into_iter().map(Into::into).collect();
+            for update in known_nodes {
                 yield Ok(update);
             }
 
@@ -164,7 +175,7 @@ impl Update for MyServer {
 
                                 if state.process_node_update(update.clone().into()) {
                                     // if process update returns true, the update must be forwarded
-                                    if tx.send(InternalNodeUpdate { sender_ip: remote_ip.clone(), update: update.clone() }).is_err() {
+                                    if tx.send((remote_ip.clone(), update).into()).is_err() {
                                         println!("Tokio broadcast receivers had an issue consuming the channel");
                                     };
                                 }

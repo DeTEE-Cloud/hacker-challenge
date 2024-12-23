@@ -48,9 +48,8 @@ impl From<(String, datastore::NodeInfo)> for NodesResp {
 
 #[get("/nodes")]
 async fn get_nodes(ds: web::Data<Arc<State>>) -> HttpResponse {
-    HttpResponse::Ok().json(
-        ds.get_node_list().into_iter().map(Into::<NodesResp>::into).collect::<Vec<NodesResp>>(),
-    )
+    HttpResponse::Ok()
+        .json(ds.get_nodes().into_iter().map(Into::<NodesResp>::into).collect::<Vec<NodesResp>>())
 }
 
 #[derive(Deserialize)]
@@ -81,13 +80,13 @@ async fn mint(
 #[get("/metrics")]
 async fn metrics(ds: web::Data<Arc<State>>) -> HttpResponse {
     let mut metrics = String::new();
-    for (ip, node) in ds.get_node_list() {
+    for (ip, node) in ds.get_nodes() {
         metrics.push_str(node.to_metrics(&ip).as_str());
     }
     HttpResponse::Ok().content_type("text/plain; version=0.0.4; charset=utf-8").body(metrics)
 }
 
-pub async fn init(state: Arc<State>, sol_client: Arc<SolClient>) {
+pub async fn http_new_server(state: Arc<State>, sol_client: Arc<SolClient>) {
     HttpServer::new(move || {
         App::new()
             .app_data(web::Data::new(state.clone()))

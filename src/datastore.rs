@@ -183,30 +183,7 @@ impl State {
         }
     }
 
-    pub fn get_my_info(&self) -> NodeInfo {
-        let mut my_info = self.nodes.get_mut(&self.my_ip).expect("no info for this node");
-        my_info.keepalive = SystemTime::now();
-        my_info.clone()
-    }
-
-    /// This returns true if the update should be further forwarded
-    /// For example, we never forward our own updates that came back
-    pub fn process_node_update(&self, (ip, node_info): (String, NodeInfo)) -> bool {
-        let is_update_mine = ip.eq(&self.my_ip);
-        let is_update_new = self
-            .nodes
-            .get(&ip)
-            .map(|curr_info| node_info.is_newer_than(&curr_info))
-            .unwrap_or(true);
-        if is_update_new {
-            println!("Inserting: {}, {}", ip, node_info.to_json());
-            node_info.log(&ip);
-            self.nodes.insert(ip, node_info);
-        }
-        is_update_new && !is_update_mine
-    }
-
-    pub fn get_node_list(&self) -> Vec<(String, NodeInfo)> {
+    pub fn get_nodes(&self) -> Vec<(String, NodeInfo)> {
         self.nodes.clone().into_iter().collect()
     }
 
@@ -214,28 +191,58 @@ impl State {
         self.my_ip.clone()
     }
 
+    pub fn get_my_info(&self) -> NodeInfo {
+        let mut my_info = self.nodes.get_mut(&self.my_ip).expect("no info for this node");
+        my_info.keepalive = SystemTime::now();
+        my_info.clone()
+    }
+
+    pub fn get_connected_ips(&self) -> Vec<String> {
+        self.conns.iter().map(|n| n.key().clone()).collect()
+    }
+
     // returns a random node that does not have an active connection
-    pub fn get_random_disconnected_node(&self) -> Option<String> {
+    pub fn get_random_disconnected_ip(&self) -> Option<String> {
         use rand::{rngs::OsRng, RngCore};
         let len = self.nodes.len();
         if len == 0 {
             return None;
         }
+        let conn_ips = self.get_connected_ips();
         let skip = OsRng.next_u64().try_into().unwrap_or(0) % len;
         self.nodes
             .iter()
             .map(|n| n.key().clone())
             .cycle()
             .skip(skip)
-            .find(|ip| ip != &self.my_ip && !self.conns.contains(ip))
+            .find(|ip| ip != &self.my_ip && !conn_ips.contains(ip))
     }
 
-    pub fn remove_inactive_nodes(&self) {
-        self.nodes.retain(|_, v| {
+    /// This returns true if the update should be further forwarded
+    /// For example, we never forward our own updates that came back
+    pub fn process_node_update(&self, (node_ip, node_info): (String, NodeInfo)) -> bool {
+        let is_update_mine = node_ip.eq(&self.my_ip);
+        let is_update_new = self
+            .nodes
+            .get(&node_ip)
+            .map(|curr_info| node_info.is_newer_than(&curr_info))
+            .unwrap_or(true);
+        if is_update_new {
+            println!("Inserting: {}, {}", node_ip, node_info.to_json());
+            node_info.log(&node_ip);
+            self.nodes.insert(node_ip, node_info);
+        }
+        is_update_new && !is_update_mine
+    }
+
+    pub fn remove_inactive_nodes(&self, max_age: u64) {
+        self.nodes.retain(|_, node_info| {
             // HACK: Check if it is possible to abuse network by corrupting system time
-            let age =
-                SystemTime::now().duration_since(v.keepalive).unwrap_or(Duration::ZERO).as_secs();
-            age <= 600
+            let age = SystemTime::now()
+                .duration_since(node_info.keepalive)
+                .unwrap_or(Duration::ZERO)
+                .as_secs();
+            age <= max_age
         });
     }
 }

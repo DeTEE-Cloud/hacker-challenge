@@ -1,11 +1,9 @@
-use crate::datastore::NodeInfo;
-use crate::grpc::challenge::Keys;
+use crate::{datastore::NodeInfo, grpc::challenge::Keys};
 use detee_sgx::SgxError;
+use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use serde_with::{base64::Base64, serde_as};
-use std::io::Write;
-use once_cell::sync::Lazy;
-use std::sync::Mutex;
+use std::{io::Write, sync::Mutex};
 pub struct Logfile {}
 
 static LOG_MUTEX: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
@@ -41,9 +39,9 @@ impl From<Keys> for KeysFile {
     }
 }
 
-impl Into<Keys> for KeysFile {
-    fn into(self) -> Keys {
-        Keys { keypair: self.keypair, token_address: self.token }
+impl From<KeysFile> for Keys {
+    fn from(kf: KeysFile) -> Keys {
+        Keys { keypair: kf.keypair, token_address: kf.token }
     }
 }
 

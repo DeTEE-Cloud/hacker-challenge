@@ -4,176 +4,145 @@ mod http_server;
 mod persistence;
 mod solana;
 
-use crate::persistence::SealError;
 use crate::{
-    grpc::challenge::NodeUpdate, grpc::InternalNodeUpdate, persistence::KeysFile,
-    persistence::SealedFile, solana::SolClient,
+    grpc::{
+        challenge::NodeUpdate,
+        client::{grpc_new_conn, grpc_query_keys},
+        server::grpc_new_server,
+        InternalNodeUpdate,
+    },
+    http_server::http_new_server,
+    persistence::{KeysFile, SealError, SealedFile},
+    solana::SolClient,
 };
 use datastore::State;
 use detee_sgx::{InstanceMeasurement, RaTlsConfig};
-use std::{
-    fs::File,
-    io::Error,
-    io::{BufRead, BufReader},
-    sync::Arc,
-};
+use std::{fs::read_to_string, sync::Arc};
 use tokio::{
     sync::{broadcast, broadcast::Sender},
     task::JoinSet,
-    time::{sleep, Duration},
+    time::{interval, Duration},
 };
 
 const INIT_NODES_FILE: &str = "/host/detee_challenge_nodes";
 const KEYS_FILE: &str = "/host/main/TRY_TO_HACK_THIS";
-const MAX_CONNECTIONS: usize = 3;
-
-#[cfg(feature = "test")]
-async fn resolve_my_ip() -> Result<String, Error> {
-    let node_ip = File::open("/host/detee_node_ip")?;
-    let mut reader = BufReader::new(node_ip);
-    let mut ip = String::new();
-    reader.read_line(&mut ip)?;
-    if ip.ends_with('\n') {
-        ip.pop();
-    }
-    Ok(ip)
-}
+const NUM_CONNECTIONS: usize = 3;
+const HEARTBEAT_INTERVAL: u64 = 30; // Seconds
 
 #[cfg(not(feature = "test"))]
-async fn resolve_my_ip() -> Result<String, Error> {
-    let err = "Can't resolve my external IP, try again";
-    let ip = public_ip::addr_v4().await.ok_or(Error::new(std::io::ErrorKind::Other, err))?;
-    Ok(format!("{}", ip))
+async fn resolve_my_ipv4() -> String {
+    public_ip::addr_v4().await.unwrap().to_string()
 }
 
-pub async fn heartbeat_cron(my_ip: String, state: Arc<State>, tx: Sender<InternalNodeUpdate>) {
+#[cfg(feature = "test")]
+async fn resolve_my_ipv4() -> String {
+    use std::str::FromStr;
+    let node_ip = read_to_string("/host/detee_node_ip").unwrap();
+    std::net::Ipv4Addr::from_str(node_ip.trim()).unwrap().to_string()
+}
+
+pub async fn heartbeat(
+    mut tasks: JoinSet<()>,
+    ra_cfg: RaTlsConfig,
+    state: Arc<State>,
+    tx: Sender<InternalNodeUpdate>,
+) -> ! {
+    let mut interval = interval(Duration::from_secs(HEARTBEAT_INTERVAL));
     loop {
-        sleep(Duration::from_secs(60)).await;
+        interval.tick().await;
         println!("Heartbeat...");
-        let update = (my_ip.clone(), state.get_my_info()).into();
-        let _ = tx.send(InternalNodeUpdate { sender_ip: my_ip.clone(), update });
-        state.remove_inactive_nodes();
+        state.remove_inactive_nodes(HEARTBEAT_INTERVAL * 3);
+        let connected_ips = state.get_connected_ips();
+        println!("Connected nodes ({}): {:?}", connected_ips.len(), connected_ips);
+        let _ = tx.send((state.get_my_ip(), state.get_my_info()).into());
+        if connected_ips.len() < NUM_CONNECTIONS {
+            if let Some(node_ip) = state.get_random_disconnected_ip() {
+                println!("Dialing random node {}", node_ip);
+                tasks.spawn(grpc_new_conn(node_ip, state.clone(), ra_cfg.clone(), tx.clone()));
+            }
+        }
+        let _ = tasks.try_join_next();
     }
 }
 
-async fn get_sol_client(state: Arc<State>, ratls_config: RaTlsConfig) -> SolClient {
+async fn init_token(state: Arc<State>, ra_cfg: RaTlsConfig) -> SolClient {
+    // First try to get the keys from the disk
     match KeysFile::read(KEYS_FILE) {
         Ok(keys_file) => {
-            let sol_client = SolClient::try_from(keys_file)
-                .map_err(|e| {
-                    println!("Read malformed keys from the disk: {e}");
-                    state.increase_net_attacks();
-                })
-                .unwrap();
-            println!(
-                "Found the following wallet saved to disk: {}",
-                sol_client.get_wallet_pubkey()
-            );
-            println!("Loading token mint address {}", sol_client.get_token_address());
+            // If unsealed keys are corrupted then it is very bad, we should panic
+            let sol_client = SolClient::try_from(keys_file).unwrap();
+            println!("Found sealed wallet {}", sol_client.get_wallet_pubkey());
+            println!("The address of the Token is {}", sol_client.get_token_address());
             return sol_client;
         }
         Err(SealError::Attack(e)) => {
-            println!("The local keys file is corrupted: {}", e);
+            println!("The sealed keys are corrupted: {}", e);
             state.increase_disk_attacks();
         }
         Err(e) => {
-            println!("Could not read keys file: {e}");
+            println!("Could not read sealed keys: {e}");
         }
     };
 
-    let init_nodes = match File::open(INIT_NODES_FILE) {
-        Ok(init_nodes) => init_nodes,
+    let node_ips = match read_to_string(INIT_NODES_FILE) {
+        Ok(node_ips) => node_ips,
         Err(_) => {
-            println!("Can't initialize using init nodes from {INIT_NODES_FILE}");
-            println!("Starting a new network with a new key...");
-            return SolClient::new().await;
+            println!("I am root, creating a new Token...");
+            let sol_client = SolClient::create_new_token().await;
+            println!("The address of the Token is {}", sol_client.get_token_address());
+            println!("Sealing keys in the {KEYS_FILE}");
+            if let Err(e) = sol_client.get_keys_file().write(KEYS_FILE) {
+                println!("Could not seal keys: {e}");
+            }
+            return sol_client;
         }
     };
 
-    let init_nodes_reader = BufReader::new(init_nodes);
-    for init_node_ip in init_nodes_reader.lines().map(|l| l.unwrap()) {
-        match grpc::client::key_grabber(state.clone(), init_node_ip, ratls_config.clone()).await {
+    for node_ip in node_ips.lines().map(String::from) {
+        match grpc_query_keys(node_ip.clone(), state.clone(), ra_cfg.clone()).await {
             Ok(keys) => {
-                let sol_client = SolClient::try_from(keys.clone())
-                    .map_err(|e| {
-                        println!("Received malformed keys from the network: {e}");
-                        state.increase_net_attacks();
-                    })
-                    .unwrap();
-                println!(
-                    "Got keypair from the network. Joining the network using wallet {}",
-                    sol_client.get_wallet_pubkey()
-                );
+                // If grpc keys are corrupted then it is very bad, we should panic
+                let sol_client = SolClient::try_from(keys.clone()).unwrap();
+                println!("Connected network wallet {}", sol_client.get_wallet_pubkey());
                 println!("The address of the Token is {}", sol_client.get_token_address());
-                println!("Saving this data to disk in the file {KEYS_FILE}");
+                println!("Sealing keys in the {KEYS_FILE}");
                 if let Err(e) = sol_client.get_keys_file().write(KEYS_FILE) {
-                    println!("Could not save data to disk: {e}");
+                    println!("Could not seal keys: {e}");
                 }
                 return sol_client;
             }
             Err(e) => {
-                println!("Could not get keypair: {e:?}");
+                println!("Could not query keys from {node_ip}: {e:?}");
             }
         };
     }
-    panic!("could not get keypair.");
+    panic!("Can't initialize the Token");
 }
 
 #[tokio::main]
 async fn main() {
     env_logger::init_from_env(env_logger::Env::default().default_filter_or("warn"));
-    let ratls_config = RaTlsConfig::new()
-        .allow_instance_measurement(InstanceMeasurement::new().with_current_mrenclave().unwrap());
-    let my_ip = resolve_my_ip().await.unwrap();
+    let mrenclave = InstanceMeasurement::new().with_current_mrenclave().unwrap();
+    let ra_cfg = RaTlsConfig::new().allow_instance_measurement(mrenclave);
+    let my_ip = resolve_my_ipv4().await; // Guaranteed to be correct IPv4
     println!("Starting on IP {}", my_ip);
 
     let state = Arc::new(State::new(my_ip.clone()));
-    let sol_client = Arc::new(get_sol_client(state.clone(), ratls_config.clone()).await);
-
-    let (tx, _) = broadcast::channel(500);
+    let sol_client = Arc::new(init_token(state.clone(), ra_cfg.clone()).await);
 
     let mut tasks = JoinSet::new();
+    let (tx, _) = broadcast::channel(500);
 
-    tasks.spawn(heartbeat_cron(my_ip.clone(), state.clone(), tx.clone()));
-    tasks.spawn(http_server::init(state.clone(), sol_client.clone()));
-    tasks.spawn(
-        grpc::server::MyServer::init(
-            state.clone(),
-            sol_client.get_keys(),
-            ratls_config.clone(),
-            tx.clone(),
-        )
-        .start(),
-    );
+    // HTTP and GRPC servers
+    tasks.spawn(grpc_new_server(state.clone(), sol_client.get_keys(), ra_cfg.clone(), tx.clone()));
+    tasks.spawn(http_new_server(state.clone(), sol_client));
 
-    if let Ok(input) = std::fs::read_to_string(INIT_NODES_FILE) {
-        for line in input.lines() {
-            tasks.spawn(
-                grpc::client::ConnManager::init(
-                    my_ip.clone(),
-                    state.clone(),
-                    ratls_config.clone(),
-                    tx.clone(),
-                )
-                .start_with_node(line.to_string()),
-            );
+    if let Ok(node_ips) = read_to_string(INIT_NODES_FILE) {
+        for node_ip in node_ips.lines().take(NUM_CONNECTIONS).map(String::from) {
+            tasks.spawn(grpc_new_conn(node_ip, state.clone(), ra_cfg.clone(), tx.clone()));
         }
     }
 
-    for _ in 0..MAX_CONNECTIONS {
-        tasks.spawn(
-            grpc::client::ConnManager::init(
-                my_ip.clone(),
-                state.clone(),
-                ratls_config.clone(),
-                tx.clone(),
-            )
-            .start(),
-        );
-    }
-
-    while let Some(Ok(_)) = tasks.join_next().await {}
-
-    // task panicked
-    println!("Shutting down...");
+    // Heartbeat
+    heartbeat(tasks, ra_cfg, state, tx).await;
 }

@@ -27,7 +27,7 @@ pub struct SolClient {
 }
 
 impl SolClient {
-    pub async fn new() -> Self {
+    pub async fn create_new_token() -> Self {
         let client = RpcClient::new(RPC_URL);
         let keypair = Keypair::new();
         let token = create_token(&client, &keypair).await;
