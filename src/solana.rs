@@ -15,7 +15,10 @@ use spl_token::{
 };
 use tokio::time::{sleep, Duration};
 
+#[cfg(feature = "test")]
 const RPC_URL: &str = "https://api.devnet.solana.com";
+#[cfg(not(feature = "test"))]
+const RPC_URL: &str = "https://api.mainnet-beta.solana.com";
 
 pub struct SolClient {
     client: RpcClient,
