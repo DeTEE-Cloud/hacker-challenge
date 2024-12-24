@@ -122,14 +122,14 @@ impl State {
 
     fn delete_mratls_conn(&self, ip: &str) {
         if let Ok(mut conns) = self.conns.write() {
-            conns.insert(ip.to_string());
+            conns.remove(ip);
         }
     }
 
     pub fn increase_mint_requests(&self) {
         if let Ok(mut nodes) = self.nodes.write() {
             if let Some(my_info) = nodes.get_mut(&self.my_ip) {
-                my_info.mint_requests += 1;
+                *my_info = NodeInfo { mint_requests: my_info.mint_requests + 1, ..my_info.clone() };
             }
         }
     }
@@ -137,7 +137,7 @@ impl State {
     pub fn increase_mints(&self) {
         if let Ok(mut nodes) = self.nodes.write() {
             if let Some(my_info) = nodes.get_mut(&self.my_ip) {
-                my_info.mints += 1;
+                *my_info = NodeInfo { mints: my_info.mints + 1, ..my_info.clone() };
             }
         }
     }
@@ -145,7 +145,7 @@ impl State {
     pub fn increase_mratls_conns(&self) {
         if let Ok(mut nodes) = self.nodes.write() {
             if let Some(my_info) = nodes.get_mut(&self.my_ip) {
-                my_info.mratls_conns += 1;
+                *my_info = NodeInfo { mratls_conns: my_info.mratls_conns + 1, ..my_info.clone() };
             }
         }
     }
@@ -154,7 +154,8 @@ impl State {
         if let Ok(mut nodes) = self.nodes.write() {
             if let Some(my_info) = nodes.get_mut(&self.my_ip) {
                 if my_info.mratls_conns > 0 {
-                    my_info.mratls_conns -= 1;
+                    *my_info =
+                        NodeInfo { mratls_conns: my_info.mratls_conns - 1, ..my_info.clone() };
                 }
             }
         }
@@ -163,7 +164,7 @@ impl State {
     pub fn increase_disk_attacks(&self) {
         if let Ok(mut nodes) = self.nodes.write() {
             if let Some(my_info) = nodes.get_mut(&self.my_ip) {
-                my_info.disk_attacks += 1;
+                *my_info = NodeInfo { disk_attacks: my_info.disk_attacks + 1, ..my_info.clone() };
             }
         }
     }
@@ -171,7 +172,7 @@ impl State {
     pub fn increase_net_attacks(&self) {
         if let Ok(mut nodes) = self.nodes.write() {
             if let Some(my_info) = nodes.get_mut(&self.my_ip) {
-                my_info.net_attacks += 1;
+                *my_info = NodeInfo { net_attacks: my_info.net_attacks + 1, ..my_info.clone() };
             }
         }
     }
@@ -179,7 +180,7 @@ impl State {
     pub fn declare_myself_public(&self) {
         if let Ok(mut nodes) = self.nodes.write() {
             if let Some(my_info) = nodes.get_mut(&self.my_ip) {
-                my_info.public = true;
+                *my_info = NodeInfo { public: true, ..my_info.clone() };
             }
         }
     }
@@ -223,8 +224,7 @@ impl State {
                 .map(|ip| ip.to_string())
                 .filter(|ip| ip != &self.my_ip && !conn_ips.contains(ip))
                 .cycle()
-                .skip(skip)
-                .next();
+                .nth(skip);
         }
         None
     }
@@ -240,7 +240,7 @@ impl State {
                 .map(|curr_info| node_info.is_newer_than(&curr_info))
                 .unwrap_or(true);
             if is_update_new {
-                nodes.insert(node_ip.clone(), node_info.clone());
+                let _ = nodes.insert(node_ip.clone(), node_info.clone());
             }
         }
         if is_update_new {

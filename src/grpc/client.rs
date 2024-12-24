@@ -14,7 +14,7 @@ pub async fn grpc_new_conn(
     ra_cfg: RaTlsConfig,
     tx: Sender<InternalNodeUpdate>,
 ) {
-    if Ipv4Addr::from_str(&node_ip).is_err() {
+    if Ipv4Addr::from_str(&node_ip).is_err() || node_ip == state.get_my_ip() {
         println!("IPv4 address is invalid: {node_ip}");
         return;
     }
