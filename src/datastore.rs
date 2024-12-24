@@ -94,14 +94,15 @@ pub struct State {
     my_ip: String,
     nodes: RwLock<HashMap<IP, NodeInfo>>,
     conns: RwLock<HashSet<IP>>,
+    timeout: u64,
 }
 
 impl State {
-    pub fn new(my_ip: String) -> Self {
+    pub fn new(my_ip: String, timeout: u64) -> Self {
         let mut nodes = HashMap::new();
         let my_info = NodeInfo::load();
         nodes.insert(my_ip.clone(), my_info);
-        Self { my_ip, nodes: RwLock::new(nodes), conns: RwLock::new(HashSet::new()) }
+        Self { my_ip, timeout, nodes: RwLock::new(nodes), conns: RwLock::new(HashSet::new()) }
     }
 
     pub async fn add_conn(&self, ip: &str) {
@@ -198,6 +199,10 @@ impl State {
         self.my_ip.clone()
     }
 
+    pub fn get_timeout(&self) -> Duration {
+        Duration::from_secs(self.timeout)
+    }
+
     pub async fn get_my_info(&self) -> NodeInfo {
         let nodes = self.nodes.read().await;
         nodes.get(&self.my_ip).cloned().unwrap_or(NodeInfo::new_empty())
@@ -205,7 +210,7 @@ impl State {
 
     pub async fn get_connected_ips(&self) -> Vec<String> {
         let conns = self.conns.read().await;
-        conns.iter().map(|n| n.clone()).collect()
+        conns.iter().cloned().collect()
     }
 
     // returns a random node that does not have an active connection
@@ -239,13 +244,15 @@ impl State {
         is_update_new && !is_update_mine
     }
 
-    pub async fn remove_inactive_nodes(&self, max_age: u64) {
+    pub async fn remove_inactive_nodes(&self) {
         let mut nodes = self.nodes.write().await;
         // TODO: Check if it is possible to corrupt SGX system time
+        // TODO: Double check if we need to cleanup nodes
         let now = SystemTime::now();
+        let max_age = self.timeout;
         nodes.retain(|_, n| {
             let age = now.duration_since(n.keepalive).unwrap_or(Duration::ZERO).as_secs();
-            age <= max_age
+            age < max_age
         });
     }
 }

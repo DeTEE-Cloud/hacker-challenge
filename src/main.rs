@@ -51,7 +51,7 @@ pub async fn heartbeat(
     loop {
         interval.tick().await;
         println!("Heartbeat...");
-        state.remove_inactive_nodes(HEARTBEAT_INTERVAL * 3).await;
+        state.remove_inactive_nodes().await;
         let connected_ips = state.get_connected_ips().await;
         println!("Connected nodes ({}): {:?}", connected_ips.len(), connected_ips);
         let _ = tx.send((state.get_my_ip().await, state.get_my_info().await).into());
@@ -127,7 +127,7 @@ async fn main() {
     let my_ip = resolve_my_ipv4().await; // Guaranteed to be correct IPv4
     println!("Starting on IP {}", my_ip);
 
-    let state = Arc::new(State::new(my_ip.clone()));
+    let state = Arc::new(State::new(my_ip.clone(), HEARTBEAT_INTERVAL * 3));
     let sol_client = Arc::new(init_token(state.clone(), ra_cfg.clone()).await);
 
     let mut tasks = JoinSet::new();

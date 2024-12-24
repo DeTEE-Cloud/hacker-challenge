@@ -7,6 +7,7 @@ use detee_sgx::RaTlsConfig;
 use rustls::pki_types::CertificateDer;
 use std::{pin::Pin, sync::Arc};
 use tokio::sync::broadcast::Sender;
+use tokio::time::interval;
 use tokio_stream::{Stream, StreamExt};
 use tonic::{Request, Response, Status, Streaming};
 
@@ -75,6 +76,7 @@ impl NodeServer {
             let tls_acceptor = tls_acceptor.clone();
             let svc = svc.clone();
 
+            state.declare_myself_public().await;
             let state = state.clone();
             tokio::spawn(async move {
                 let mut certificates = Vec::new();
@@ -106,6 +108,8 @@ impl NodeServer {
                     }));
                 let svc = ServiceBuilder::new().layer(extension_layer).service(svc);
 
+                let ip = addr.ip().to_string();
+                state.add_conn(&ip).await;
                 if let Err(e) = http
                     .serve_connection(
                         TokioIo::new(conn),
@@ -117,6 +121,7 @@ impl NodeServer {
                 {
                     println!("Error serving connection: {}", e);
                 }
+                state.delete_conn(&ip).await;
             });
         }
     }
@@ -151,18 +156,17 @@ impl Update for NodeServer {
         let my_ip = self.state.get_my_ip().await;
 
         let stream = async_stream::stream! {
-            state.declare_myself_public().await;
-            state.add_conn(&remote_ip).await;
-
             let known_nodes: Vec<NodeUpdate> = state.get_nodes().await.into_iter().map(Into::into).collect();
             for update in known_nodes {
                 yield Ok(update);
             }
 
-            let error_status: Status;
+            let error_status: Status; // Gets initialized inside loop
+            let mut timeout = interval(state.get_timeout());
             loop {
                 tokio::select! {
                     Some(msg) = inbound.next() => {
+                        timeout = interval(state.get_timeout());
                         match msg {
                             Ok(update) => {
                                 if update.ip == remote_ip {
@@ -174,7 +178,7 @@ impl Update for NodeServer {
                                 }
 
                                 if state.process_node_update(update.clone().into()).await {
-                                    // if process update returns true, the update must be forwarded
+                                    // If process update returns true, the update must be forwarded
                                     if tx.send((remote_ip.clone(), update).into()).is_err() {
                                         println!("Tokio broadcast receivers had an issue consuming the channel");
                                     };
@@ -188,18 +192,21 @@ impl Update for NodeServer {
                     }
                     Ok(update) = rx.recv() => {
                         if update.sender_ip != remote_ip {
-                            // don't bounce back the update we just received
+                            // Don't bounce back the update we just received
                             yield Ok(update.update);
                         }
-                        // disconnect client if too many connections are active
+                        // TODO: check if disconnect client if too many connections are active
                         if tx.receiver_count() > 9 {
                             error_status = Status::internal("Already have too many clients. Connect to another server.");
                             break;
                         }
                     }
+                    _ = timeout.tick() => {
+                        error_status = Status::internal(format!("Disconnecting after {}s timeout", state.get_timeout().as_secs()));
+                        break;
+                    }
                 }
             }
-            state.delete_conn(&remote_ip).await;
             yield Err(error_status);
         };
 
