@@ -14,7 +14,7 @@ pub async fn grpc_new_conn(
     ra_cfg: RaTlsConfig,
     tx: Sender<InternalNodeUpdate>,
 ) {
-    if Ipv4Addr::from_str(&node_ip).is_err() || node_ip == state.get_my_ip() {
+    if Ipv4Addr::from_str(&node_ip).is_err() || node_ip == state.get_my_ip().await {
         println!("IPv4 address is invalid: {node_ip}");
         return;
     }
@@ -47,11 +47,11 @@ impl ConnManager {
 
     async fn connect_to(&self, node_ip: String) {
         let state = self.state.clone();
-        state.add_conn(&node_ip);
+        state.add_conn(&node_ip).await;
         if let Err(e) = self.connect_to_int(node_ip.clone()).await {
             println!("Client connection for {node_ip} failed: {e:?}");
         }
-        state.delete_conn(&node_ip);
+        state.delete_conn(&node_ip).await;
     }
 
     async fn connect_to_int(&self, remote_ip: String) -> Result<(), Box<dyn std::error::Error>> {
@@ -104,20 +104,21 @@ impl ConnManager {
                 }
             });
 
-        let response = client.get_updates(rx_stream).await.map_err(|e| {
+        let response = client.get_updates(rx_stream).await;
+        if let Err(e) = response {
             println!("Error connecting to {remote_ip}: {e}");
             if e.to_string().contains("QuoteVerifyError") {
-                self.state.increase_net_attacks();
+                self.state.increase_net_attacks().await;
             }
-            e
-        })?;
-        let mut resp_stream = response.into_inner();
+            return Err(e.into());
+        }
+        let mut resp_stream = response.unwrap().into_inner();
 
         // Immediately send our info as a network update
-        let _ = self.tx.send((self.state.get_my_ip(), self.state.get_my_info()).into());
+        let _ = self.tx.send((self.state.get_my_ip().await, self.state.get_my_info().await).into());
         while let Some(update) = resp_stream.message().await? {
             // Update the entire network in case the information is new
-            if self.state.process_node_update(update.clone().into()) {
+            if self.state.process_node_update(update.clone().into()).await {
                 // If process update returns true, the update must be forwarded
                 if self.tx.send((remote_ip.clone(), update).into()).is_err() {
                     println!("Tokio broadcast receivers had an issue consuming the channel");
@@ -170,12 +171,13 @@ async fn query_keys(
     let uri = Uri::from_static("https://example.com");
     let mut client = UpdateClient::with_origin(client, uri);
 
-    let response = client.get_keys(tonic::Request::new(Empty {})).await.map_err(|e| {
+    let response = client.get_keys(tonic::Request::new(Empty {})).await;
+    if let Err(e) = response {
         println!("Error getting keys from {node_ip}: {e}");
         if e.to_string().contains("QuoteVerifyError") {
-            state.increase_net_attacks();
+            state.increase_net_attacks().await;
         }
-        e
-    })?;
-    Ok(response.into_inner())
+        return Err(e.into());
+    }
+    Ok(response.unwrap().into_inner())
 }

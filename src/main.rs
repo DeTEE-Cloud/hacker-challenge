@@ -51,12 +51,12 @@ pub async fn heartbeat(
     loop {
         interval.tick().await;
         println!("Heartbeat...");
-        state.remove_inactive_nodes(HEARTBEAT_INTERVAL * 3);
-        let connected_ips = state.get_connected_ips();
+        state.remove_inactive_nodes(HEARTBEAT_INTERVAL * 3).await;
+        let connected_ips = state.get_connected_ips().await;
         println!("Connected nodes ({}): {:?}", connected_ips.len(), connected_ips);
-        let _ = tx.send((state.get_my_ip(), state.get_my_info()).into());
+        let _ = tx.send((state.get_my_ip().await, state.get_my_info().await).into());
         if connected_ips.len() < NUM_CONNECTIONS {
-            if let Some(node_ip) = state.get_random_disconnected_ip() {
+            if let Some(node_ip) = state.get_random_disconnected_ip().await {
                 println!("Dialing random node {}", node_ip);
                 tasks.spawn(grpc_new_conn(node_ip, state.clone(), ra_cfg.clone(), tx.clone()));
             }
@@ -77,7 +77,7 @@ async fn init_token(state: Arc<State>, ra_cfg: RaTlsConfig) -> SolClient {
         }
         Err(SealError::Attack(e)) => {
             println!("The sealed keys are corrupted: {}", e);
-            state.increase_disk_attacks();
+            state.increase_disk_attacks().await;
         }
         Err(e) => {
             println!("Could not read sealed keys: {e}");

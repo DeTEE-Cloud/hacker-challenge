@@ -47,9 +47,10 @@ impl From<(String, datastore::NodeInfo)> for NodesResp {
 }
 
 #[get("/nodes")]
-async fn get_nodes(ds: web::Data<Arc<State>>) -> HttpResponse {
+async fn get_nodes(state: web::Data<Arc<State>>) -> HttpResponse {
+    let nodes = state.get_nodes().await;
     HttpResponse::Ok()
-        .json(ds.get_nodes().into_iter().map(Into::<NodesResp>::into).collect::<Vec<NodesResp>>())
+        .json(nodes.into_iter().map(Into::<NodesResp>::into).collect::<Vec<NodesResp>>())
 }
 
 #[derive(Deserialize)]
@@ -64,13 +65,13 @@ async fn mint(
     req: web::Json<MintReq>,
 ) -> impl Responder {
     let recipient = req.into_inner().wallet;
-    state.increase_mint_requests();
+    state.increase_mint_requests().await;
     let result =
         web::block(move || sol_client.mint(&recipient).map_err(|e| e.to_string())).await.unwrap(); // TODO: check if this can get a BlockingError
 
     match result {
         Ok(s) => {
-            state.increase_mints();
+            state.increase_mints().await;
             HttpResponse::Ok().body(format!(r#"{{" signature": "{s} "}}"#))
         }
         Err(e) => HttpResponse::InternalServerError().body(format!(r#"{{ "error": "{e}" }}"#)),
@@ -78,9 +79,9 @@ async fn mint(
 }
 
 #[get("/metrics")]
-async fn metrics(ds: web::Data<Arc<State>>) -> HttpResponse {
+async fn metrics(state: web::Data<Arc<State>>) -> HttpResponse {
     let mut metrics = String::new();
-    for (ip, node) in ds.get_nodes() {
+    for (ip, node) in state.get_nodes().await {
         metrics.push_str(node.to_metrics(&ip).as_str());
     }
     HttpResponse::Ok().content_type("text/plain; version=0.0.4; charset=utf-8").body(metrics)

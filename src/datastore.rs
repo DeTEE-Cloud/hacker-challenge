@@ -2,8 +2,8 @@ use crate::persistence::{SealError, SealedFile};
 use serde::{Deserialize, Serialize};
 use serde_with::{serde_as, TimestampSeconds};
 use std::collections::{HashMap, HashSet};
-use std::sync::RwLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::sync::RwLock;
 
 type IP = String;
 const LOCAL_INFO_FILE: &str = "/host/main/node_info";
@@ -104,159 +104,148 @@ impl State {
         Self { my_ip, nodes: RwLock::new(nodes), conns: RwLock::new(HashSet::new()) }
     }
 
-    pub fn add_conn(&self, ip: &str) {
-        self.increase_mratls_conns();
-        self.add_mratls_conn(ip);
+    pub async fn add_conn(&self, ip: &str) {
+        self.increase_mratls_conns().await;
+        self.add_mratls_conn(ip).await;
     }
 
-    pub fn delete_conn(&self, ip: &str) {
-        self.decrease_mratls_conns();
-        self.delete_mratls_conn(ip);
+    pub async fn delete_conn(&self, ip: &str) {
+        self.decrease_mratls_conns().await;
+        self.delete_mratls_conn(ip).await;
     }
 
-    fn add_mratls_conn(&self, ip: &str) {
-        if let Ok(mut conns) = self.conns.write() {
-            conns.insert(ip.to_string());
+    async fn add_mratls_conn(&self, ip: &str) {
+        let mut conns = self.conns.write().await;
+        conns.insert(ip.to_string());
+    }
+
+    async fn delete_mratls_conn(&self, ip: &str) {
+        let mut conns = self.conns.write().await;
+        conns.remove(ip);
+    }
+
+    pub async fn increase_mint_requests(&self) {
+        let mut nodes = self.nodes.write().await;
+        if let Some(my_info) = nodes.get(&self.my_ip) {
+            let mut updated_info = my_info.clone();
+            updated_info.mint_requests += 1;
+            let _ = nodes.insert(self.my_ip.clone(), updated_info);
         }
     }
 
-    fn delete_mratls_conn(&self, ip: &str) {
-        if let Ok(mut conns) = self.conns.write() {
-            conns.remove(ip);
+    pub async fn increase_mints(&self) {
+        let mut nodes = self.nodes.write().await;
+        if let Some(my_info) = nodes.get_mut(&self.my_ip) {
+            let mut updated_info = my_info.clone();
+            updated_info.mints += 1;
+            let _ = nodes.insert(self.my_ip.clone(), updated_info);
         }
     }
 
-    pub fn increase_mint_requests(&self) {
-        if let Ok(mut nodes) = self.nodes.write() {
-            if let Some(my_info) = nodes.get_mut(&self.my_ip) {
-                *my_info = NodeInfo { mint_requests: my_info.mint_requests + 1, ..my_info.clone() };
+    pub async fn increase_mratls_conns(&self) {
+        let mut nodes = self.nodes.write().await;
+        if let Some(my_info) = nodes.get_mut(&self.my_ip) {
+            let mut updated_info = my_info.clone();
+            updated_info.mratls_conns += 1;
+            let _ = nodes.insert(self.my_ip.clone(), updated_info);
+        }
+    }
+
+    pub async fn decrease_mratls_conns(&self) {
+        let mut nodes = self.nodes.write().await;
+        if let Some(my_info) = nodes.get_mut(&self.my_ip) {
+            if my_info.mratls_conns > 0 {
+                let mut updated_info = my_info.clone();
+                updated_info.mratls_conns -= 1;
+                let _ = nodes.insert(self.my_ip.clone(), updated_info);
             }
         }
     }
 
-    pub fn increase_mints(&self) {
-        if let Ok(mut nodes) = self.nodes.write() {
-            if let Some(my_info) = nodes.get_mut(&self.my_ip) {
-                *my_info = NodeInfo { mints: my_info.mints + 1, ..my_info.clone() };
-            }
+    pub async fn increase_disk_attacks(&self) {
+        let mut nodes = self.nodes.write().await;
+        if let Some(my_info) = nodes.get_mut(&self.my_ip) {
+            let mut updated_info = my_info.clone();
+            updated_info.disk_attacks += 1;
+            let _ = nodes.insert(self.my_ip.clone(), updated_info);
         }
     }
 
-    pub fn increase_mratls_conns(&self) {
-        if let Ok(mut nodes) = self.nodes.write() {
-            if let Some(my_info) = nodes.get_mut(&self.my_ip) {
-                *my_info = NodeInfo { mratls_conns: my_info.mratls_conns + 1, ..my_info.clone() };
-            }
+    pub async fn increase_net_attacks(&self) {
+        let mut nodes = self.nodes.write().await;
+        if let Some(my_info) = nodes.get_mut(&self.my_ip) {
+            let mut updated_info = my_info.clone();
+            updated_info.net_attacks += 1;
+            let _ = nodes.insert(self.my_ip.clone(), updated_info);
         }
     }
 
-    pub fn decrease_mratls_conns(&self) {
-        if let Ok(mut nodes) = self.nodes.write() {
-            if let Some(my_info) = nodes.get_mut(&self.my_ip) {
-                if my_info.mratls_conns > 0 {
-                    *my_info =
-                        NodeInfo { mratls_conns: my_info.mratls_conns - 1, ..my_info.clone() };
-                }
-            }
+    pub async fn declare_myself_public(&self) {
+        let mut nodes = self.nodes.write().await;
+        if let Some(my_info) = nodes.get_mut(&self.my_ip) {
+            let mut updated_info = my_info.clone();
+            updated_info.public = true;
+            let _ = nodes.insert(self.my_ip.clone(), updated_info);
         }
     }
 
-    pub fn increase_disk_attacks(&self) {
-        if let Ok(mut nodes) = self.nodes.write() {
-            if let Some(my_info) = nodes.get_mut(&self.my_ip) {
-                *my_info = NodeInfo { disk_attacks: my_info.disk_attacks + 1, ..my_info.clone() };
-            }
-        }
+    pub async fn get_nodes(&self) -> Vec<(String, NodeInfo)> {
+        let nodes = self.nodes.read().await;
+        nodes.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
     }
 
-    pub fn increase_net_attacks(&self) {
-        if let Ok(mut nodes) = self.nodes.write() {
-            if let Some(my_info) = nodes.get_mut(&self.my_ip) {
-                *my_info = NodeInfo { net_attacks: my_info.net_attacks + 1, ..my_info.clone() };
-            }
-        }
-    }
-
-    pub fn declare_myself_public(&self) {
-        if let Ok(mut nodes) = self.nodes.write() {
-            if let Some(my_info) = nodes.get_mut(&self.my_ip) {
-                *my_info = NodeInfo { public: true, ..my_info.clone() };
-            }
-        }
-    }
-
-    pub fn get_nodes(&self) -> Vec<(String, NodeInfo)> {
-        if let Ok(nodes) = self.nodes.read() {
-            return nodes.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-        }
-        Vec::new()
-    }
-
-    pub fn get_my_ip(&self) -> String {
+    pub async fn get_my_ip(&self) -> String {
         self.my_ip.clone()
     }
 
-    pub fn get_my_info(&self) -> NodeInfo {
-        if let Ok(nodes) = self.nodes.read() {
-            if let Some(found_info) = nodes.get(&self.my_ip) {
-                return found_info.clone();
-            }
-        }
-        NodeInfo::new_empty()
+    pub async fn get_my_info(&self) -> NodeInfo {
+        let nodes = self.nodes.read().await;
+        nodes.get(&self.my_ip).cloned().unwrap_or(NodeInfo::new_empty())
     }
 
-    pub fn get_connected_ips(&self) -> Vec<String> {
-        if let Ok(conns) = self.conns.read() {
-            return conns.iter().map(|n| n.clone()).collect();
-        }
-        Vec::new()
+    pub async fn get_connected_ips(&self) -> Vec<String> {
+        let conns = self.conns.read().await;
+        conns.iter().map(|n| n.clone()).collect()
     }
 
     // returns a random node that does not have an active connection
-    pub fn get_random_disconnected_ip(&self) -> Option<String> {
+    pub async fn get_random_disconnected_ip(&self) -> Option<String> {
         use rand::{rngs::OsRng, RngCore};
 
-        let conn_ips = self.get_connected_ips();
-        if let Ok(nodes) = self.nodes.read() {
-            let skip = OsRng.next_u64().try_into().unwrap_or(0) % nodes.len();
-            return nodes
-                .keys()
-                .map(|ip| ip.to_string())
-                .filter(|ip| ip != &self.my_ip && !conn_ips.contains(ip))
-                .cycle()
-                .nth(skip);
-        }
-        None
+        let conn_ips = self.get_connected_ips().await;
+        let nodes = self.nodes.read().await;
+        let skip = OsRng.next_u64().try_into().unwrap_or(0) % nodes.len();
+        nodes
+            .keys()
+            .map(|ip| ip.to_string())
+            .filter(|ip| ip != &self.my_ip && !conn_ips.contains(ip))
+            .cycle()
+            .nth(skip)
     }
 
     /// This returns true if the update should be further forwarded
     /// For example, we never forward our own updates that came back
-    pub fn process_node_update(&self, (node_ip, node_info): (String, NodeInfo)) -> bool {
+    pub async fn process_node_update(&self, (node_ip, node_info): (String, NodeInfo)) -> bool {
         let is_update_mine = node_ip.eq(&self.my_ip);
-        let mut is_update_new = false;
-        if let Ok(mut nodes) = self.nodes.write() {
-            is_update_new = nodes
-                .get(&node_ip)
-                .map(|curr_info| node_info.is_newer_than(&curr_info))
-                .unwrap_or(true);
-            if is_update_new {
-                let _ = nodes.insert(node_ip.clone(), node_info.clone());
-            }
-        }
+        let mut nodes = self.nodes.write().await;
+        let is_update_new = nodes
+            .get(&node_ip)
+            .map(|curr_info| node_info.is_newer_than(&curr_info))
+            .unwrap_or(true);
         if is_update_new {
             println!("Inserting: {}, {}", node_ip, node_info.to_json());
+            let _ = nodes.insert(node_ip, node_info);
         }
         is_update_new && !is_update_mine
     }
 
-    pub fn remove_inactive_nodes(&self, max_age: u64) {
-        if let Ok(mut nodes) = self.nodes.write() {
-            // TODO: Check if it is possible to corrupt SGX system time
-            let now = SystemTime::now();
-            nodes.retain(|_, n| {
-                let age = now.duration_since(n.keepalive).unwrap_or(Duration::ZERO).as_secs();
-                age <= max_age
-            });
-        }
+    pub async fn remove_inactive_nodes(&self, max_age: u64) {
+        let mut nodes = self.nodes.write().await;
+        // TODO: Check if it is possible to corrupt SGX system time
+        let now = SystemTime::now();
+        nodes.retain(|_, n| {
+            let age = now.duration_since(n.keepalive).unwrap_or(Duration::ZERO).as_secs();
+            age <= max_age
+        });
     }
 }

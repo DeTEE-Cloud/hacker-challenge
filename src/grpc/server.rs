@@ -92,7 +92,7 @@ impl NodeServer {
                 let conn = if let Err(e) = conn {
                     println!("Error accepting TLS connection: {e}");
                     if e.to_string().contains("HandshakeFailure") {
-                        state.increase_net_attacks();
+                        state.increase_net_attacks().await;
                     }
                     return;
                 } else {
@@ -131,11 +131,11 @@ struct ConnInfo {
 
 #[tonic::async_trait]
 impl Update for NodeServer {
-    type GetUpdatesStream = Pin<Box<dyn Stream<Item = Result<NodeUpdate, Status>> + Send>>;
-
     async fn get_keys(&self, _request: Request<Empty>) -> Result<Response<Keys>, Status> {
         Ok(Response::new(self.keys.clone()))
     }
+
+    type GetUpdatesStream = Pin<Box<dyn Stream<Item = Result<NodeUpdate, Status>> + Send>>;
 
     async fn get_updates(
         &self,
@@ -148,13 +148,13 @@ impl Update for NodeServer {
         let mut rx = self.tx.subscribe();
         let mut inbound = req.into_inner();
         let state = self.state.clone();
-        let my_ip = self.state.get_my_ip();
+        let my_ip = self.state.get_my_ip().await;
 
         let stream = async_stream::stream! {
-            state.declare_myself_public();
-            state.add_conn(&remote_ip);
+            state.declare_myself_public().await;
+            state.add_conn(&remote_ip).await;
 
-            let known_nodes: Vec<NodeUpdate> = state.get_nodes().into_iter().map(Into::into).collect();
+            let known_nodes: Vec<NodeUpdate> = state.get_nodes().await.into_iter().map(Into::into).collect();
             for update in known_nodes {
                 yield Ok(update);
             }
@@ -173,7 +173,7 @@ impl Update for NodeServer {
                                     println!("Node {remote_ip} is forwarding the update of {}", update.ip);
                                 }
 
-                                if state.process_node_update(update.clone().into()) {
+                                if state.process_node_update(update.clone().into()).await {
                                     // if process update returns true, the update must be forwarded
                                     if tx.send((remote_ip.clone(), update).into()).is_err() {
                                         println!("Tokio broadcast receivers had an issue consuming the channel");
@@ -199,7 +199,7 @@ impl Update for NodeServer {
                     }
                 }
             }
-            state.delete_conn(&remote_ip);
+            state.delete_conn(&remote_ip).await;
             yield Err(error_status);
         };
 
