@@ -66,10 +66,8 @@ async fn mint(
 ) -> impl Responder {
     let recipient = req.into_inner().wallet;
     state.increase_mint_requests().await;
-    let result =
-        web::block(move || sol_client.mint(&recipient).map_err(|e| e.to_string())).await.unwrap(); // TODO: check if this can get a BlockingError
 
-    match result {
+    match sol_client.mint(&recipient).await {
         Ok(s) => {
             state.increase_mints().await;
             HttpResponse::Ok().body(format!(r#"{{" signature": "{s} "}}"#))

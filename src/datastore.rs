@@ -245,10 +245,8 @@ impl State {
     pub async fn process_node_update(&self, (node_ip, node_info): (String, NodeInfo)) -> bool {
         let is_update_mine = node_ip.eq(&self.my_ip);
         let mut nodes = self.nodes.write().await;
-        let is_update_new = nodes
-            .get(&node_ip)
-            .map(|curr_info| node_info.is_newer_than(&curr_info))
-            .unwrap_or(true);
+        let is_update_new =
+            nodes.get(&node_ip).map(|curr_info| node_info.is_newer_than(curr_info)).unwrap_or(true);
         if is_update_new {
             println!("Inserting: {}, {}", node_ip, node_info.to_json());
             let _ = nodes.insert(node_ip, node_info);
