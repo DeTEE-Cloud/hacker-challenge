@@ -2,6 +2,7 @@ use crate::{datastore, datastore::State, solana::SolClient};
 use actix_web::{get, post, web, App, HttpResponse, HttpServer, Responder};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::sync::Arc;
 
 const HOMEPAGE: &str = include_str!("HOMEPAGE.md");
@@ -67,12 +68,19 @@ async fn mint(
     let recipient = req.into_inner().wallet;
     state.increase_mint_requests().await;
 
-    match sol_client.mint(&recipient).await {
+    if state.is_minting() {
+        return HttpResponse::TooManyRequests().json(json!({ "error": "already mint processing" }));
+    }
+
+    let mint_res = sol_client.mint(&recipient).await;
+
+    state.release_minting();
+    match mint_res {
         Ok(s) => {
             state.increase_mints().await;
-            HttpResponse::Ok().body(format!(r#"{{" signature": "{s} "}}"#))
+            HttpResponse::Ok().json(json!({"signature": s}))
         }
-        Err(e) => HttpResponse::InternalServerError().body(format!(r#"{{ "error": "{e}" }}"#)),
+        Err(e) => HttpResponse::InternalServerError().json(json!({ "error": e.to_string() })),
     }
 }
 

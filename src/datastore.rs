@@ -2,6 +2,7 @@ use crate::persistence::{SealError, SealedFile};
 use serde::{Deserialize, Serialize};
 use serde_with::{serde_as, TimestampSeconds};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::RwLock;
 
@@ -95,6 +96,7 @@ pub struct State {
     nodes: RwLock<HashMap<IP, NodeInfo>>,
     conns: RwLock<HashSet<IP>>,
     timeout: u64,
+    is_minting: AtomicBool,
 }
 
 impl State {
@@ -102,7 +104,13 @@ impl State {
         let mut nodes = HashMap::new();
         let my_info = NodeInfo::load();
         nodes.insert(my_ip.clone(), my_info);
-        Self { my_ip, timeout, nodes: RwLock::new(nodes), conns: RwLock::new(HashSet::new()) }
+        Self {
+            my_ip,
+            timeout,
+            nodes: RwLock::new(nodes),
+            conns: RwLock::new(HashSet::new()),
+            is_minting: AtomicBool::new(false),
+        }
     }
 
     pub async fn add_conn(&self, ip: &str) {
@@ -201,6 +209,14 @@ impl State {
 
     pub fn get_timeout(&self) -> Duration {
         Duration::from_secs(self.timeout)
+    }
+
+    pub fn is_minting(&self) -> bool {
+        self.is_minting.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err()
+    }
+
+    pub fn release_minting(&self) {
+        self.is_minting.store(false, Ordering::SeqCst);
     }
 
     pub async fn get_my_info(&self) -> NodeInfo {
