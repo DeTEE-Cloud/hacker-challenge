@@ -6,8 +6,7 @@ use crate::{datastore::State, grpc::challenge::update_server::Update};
 use detee_sgx::RaTlsConfig;
 use rustls::pki_types::CertificateDer;
 use std::{pin::Pin, sync::Arc};
-use tokio::sync::broadcast::Sender;
-use tokio::time::interval;
+use tokio::{sync::broadcast::Sender, time::interval};
 use tokio_stream::{Stream, StreamExt};
 use tonic::{Request, Response, Status, Streaming};
 
@@ -139,11 +138,11 @@ struct ConnInfo {
 
 #[tonic::async_trait]
 impl Update for NodeServer {
+    type GetUpdatesStream = Pin<Box<dyn Stream<Item = Result<NodeUpdate, Status>> + Send>>;
+
     async fn get_keys(&self, _request: Request<Empty>) -> Result<Response<Keys>, Status> {
         Ok(Response::new(self.keys.clone()))
     }
-
-    type GetUpdatesStream = Pin<Box<dyn Stream<Item = Result<NodeUpdate, Status>> + Send>>;
 
     async fn get_updates(
         &self,

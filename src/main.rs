@@ -54,7 +54,8 @@ pub async fn heartbeat(
         state.update_keepalive().await;
         state.remove_inactive_nodes().await;
         let connected_ips = state.get_connected_ips().await;
-        println!("Connected nodes ({}): {:?}", connected_ips.len(), connected_ips);
+        let my_ip = state.get_my_ip().await;
+        println!("Connected nodes ({}): \"{}\" -> {:?}", connected_ips.len(), my_ip, connected_ips);
         let my_node_info = state.get_my_info().await;
         my_node_info.save();
         let _ = tx.send((state.get_my_ip().await, my_node_info).into());
