@@ -130,7 +130,6 @@ impl TryFrom<KeysFile> for SolClient {
 async fn wait_for_sol(client: &RpcClient, pubkey: &Pubkey) {
     println!("Waiting to receive 0.01 SOL in address {pubkey}");
     loop {
-        sleep(Duration::from_secs(30)).await;
         match client.get_balance(pubkey).await {
             Ok(balance) => {
                 println!("Got {balance} lamports.");
@@ -138,7 +137,10 @@ async fn wait_for_sol(client: &RpcClient, pubkey: &Pubkey) {
                     return;
                 }
             }
-            Err(e) => println!("Could not get balance: {e:?}"),
+            Err(e) => {
+                println!("Could not get balance: {e:?}");
+                sleep(Duration::from_secs(30)).await;
+            },
         }
     }
 }
@@ -170,10 +172,17 @@ async fn create_token(client: &RpcClient, keypair: &Keypair) -> Pubkey {
         recent_blockhash,
     );
 
-    let signature = client.send_and_confirm_transaction(&tx).await.unwrap();
-
-    println!("Mint created: {}", mint_keypair.pubkey());
-    println!("Transaction signature: {}", signature);
-
-    mint_keypair.pubkey()
+    loop {
+        match client.send_and_confirm_transaction(&tx).await {
+            Ok(signature) => {
+                println!("Mint created: {}", mint_keypair.pubkey());
+                println!("Transaction signature: {}", signature);
+                return mint_keypair.pubkey();
+            },
+            Err(e) => {
+                println!("Could not create mint: {e}");
+                sleep(Duration::from_secs(30)).await;
+            },
+        }
+    }
 }
