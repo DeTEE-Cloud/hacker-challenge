@@ -139,9 +139,9 @@ async fn wait_for_sol(client: &RpcClient, pubkey: &Pubkey) {
             }
             Err(e) => {
                 println!("Could not get balance: {e:?}");
-                sleep(Duration::from_secs(30)).await;
             },
         }
+        sleep(Duration::from_secs(30)).await;
     }
 }
 
