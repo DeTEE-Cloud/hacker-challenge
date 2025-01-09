@@ -56,16 +56,16 @@ async fn get_nodes(state: web::Data<Arc<State>>) -> HttpResponse {
 
 #[derive(Deserialize)]
 struct MintReq {
-    wallet: String,
+    address: String,
 }
 
 #[post("/mint")]
 async fn mint(
     state: web::Data<Arc<State>>,
     sol_client: web::Data<Arc<SolClient>>,
-    req: web::Json<MintReq>,
+    req: web::Query<MintReq>,
 ) -> impl Responder {
-    let recipient = req.into_inner().wallet;
+    let recipient = req.into_inner().address;
     state.increase_mint_requests().await;
 
     if state.is_minting() {
