@@ -33,7 +33,7 @@ tower-http = { version = "0.6", features = ["full"] }
 hyper = "1.4"
 hyper-util = "0.1"
 hyper-rustls = { version = "0.27", features = ["http2"] }
-detee-sgx = { git = "https://gitea.detee.cloud/general/detee-sgx", features = ["tonic", "occlum", "sealing"] }
+detee-sgx = { git = "https://gitea.detee.cloud/general/detee-sgx", branch = "dthc", features = ["tonic", "occlum", "sealing"] }
 
 [build-dependencies]
 tonic-build = "0.12"

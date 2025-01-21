@@ -48,6 +48,7 @@ impl SolClient {
     }
 
     pub async fn mint(&self, recipient: &str) -> Result<String, Box<dyn std::error::Error>> {
+        // TODO: add the priority fee for the case when the solana network is congested
         use std::str::FromStr;
         let recipient = solana_sdk::pubkey::Pubkey::from_str(recipient)?;
         let associated_token_address = self.create_token_account(&recipient).await?;
