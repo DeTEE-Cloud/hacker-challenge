@@ -8,7 +8,10 @@ Do the following steps to build the challenge:
 
 ```bash
 # Notice that there is no SGX device mounted, run inside rewrite directory
-docker run --rm --name packager -it -v .:/root/rewrite occlum/occlum:latest-ubuntu20.04
+docker run --rm --name packager -it -v .:/root/rewrite detee/occlum:0.30.1-ubuntu20.04
+# If you are running the packager on Mac, don't forget to set the VMM to QEMU (Legacy),
+# and run the following command once you are inside the container
+ln -s /usr/local/occlum/bin/x86_64-linux-musl-ar /usr/local/occlum/bin/musl-ar
 # Inside the docker container run package.sh and follow its instructions
 cd /root/rewrite && ./scripts/package.sh --prep
 exit # Feel free to exit the container

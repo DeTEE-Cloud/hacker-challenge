@@ -1,4 +1,4 @@
-FROM occlum/occlum:latest-ubuntu20.04 AS build
+FROM detee/occlum:0.30.1-ubuntu20.04 AS build
 
 WORKDIR /
 RUN mkdir sgx_libs &&\

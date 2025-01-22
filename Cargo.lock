@@ -1572,7 +1572,7 @@ dependencies = [
 [[package]]
 name = "detee-sgx"
 version = "0.1.0"
-source = "git+https://gitea.detee.cloud/general/detee-sgx#f7eaed1392ae79ecc1105a50d919026f016a4e78"
+source = "git+https://gitea.detee.cloud/general/detee-sgx?branch=dthc#8ced0efcbac57f118b202785c783f2a7d39bf700"
 dependencies = [
  "aes-gcm",
  "hex",
