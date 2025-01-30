@@ -1,5 +1,19 @@
 # Welcome to the HACKER CHALLENGE
 
+> [!WARNING]
+> 
+> Hacker challenge is licensed under [GPLv2](./LICENSE).\
+> To participate in the Hacker Challenge, you must agree with following:
+> 
+> - I acknowledge that I will not be able to recover any cryptocurrencies that I
+>   send to the Hacker Challenge wallet, and I am relinquishing ownership rights
+>   to any cryptocurrencies sent to the Hacker Challenge wallet.
+> - I acknowledge that the tokens minted by the Hacker Challenge have no inherent
+>   value, and that these tokens have the sole purpose of testing the security of
+>   the challenge.
+> - I have read the [EULA](https://detee.ltd/hacker-challenge-eula) and I accept
+>   all terms.
+
 ## Building and packaging the challenge
 
 The host can be without SGX support.
