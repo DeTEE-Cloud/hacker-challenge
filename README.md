@@ -1,5 +1,7 @@
 # Welcome to the HACKER CHALLENGE
 
+
+
 > [!WARNING]
 > 
 > Hacker challenge is licensed under [GPLv2](./LICENSE).\
@@ -13,6 +15,9 @@
 >   the challenge.
 > - I have read the [EULA](https://detee.ltd/hacker-challenge-eula) and I accept
 >   all terms.
+
+#### Join our Discord if you have questions:
+[![Discord](https://img.shields.io/discord/1315810972476379166?color=%235865F2&label=discord&style=for-the-badge)](https://discord.gg/bbWJxftNWy)
 
 ## Building and packaging the challenge
 
